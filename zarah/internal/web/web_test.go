@@ -347,3 +347,160 @@ func TestDashboardHidesEmptyLockOnlyDirectory(t *testing.T) {
 		t.Fatalf("dashboard must ignore empty .lock-only directory:\n%s", rec.Body.String())
 	}
 }
+
+func TestSearchQueryWithDoubleDotAllowed(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, _, _ := newTestWebHandler(t, now)
+
+	req := httptest.NewRequest(http.MethodGet, "/web/search?q=v1..v2", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /web/search?q=v1..v2 got %d, want 200:\n%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/web/projects/../_global", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("traversal path got %d, want 400", rec.Code)
+	}
+}
+
+func TestHandoffOnlyProjectRenders200(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, _ := newTestWebHandler(t, now)
+
+	repoID := "hoonly-000000000001"
+	if _, err := handoff.Capture(store, handoff.CaptureOptions{
+		RepoID:    repoID,
+		FromAgent: "codex",
+		Summary:   "Initial handoff before state exists",
+		NextStep:  "Record first decision",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Capture handoff: %v", err)
+	}
+
+	// Dashboard lists the handoff-only project.
+	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), repoID) {
+		t.Fatalf("dashboard missing handoff-only project (code=%d):\n%s", rec.Code, rec.Body.String())
+	}
+
+	// Project page renders 200 with active handoff card and empty sections.
+	req = httptest.NewRequest(http.MethodGet, "/web/projects/"+repoID, nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("handoff-only project got %d, want 200:\n%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "Initial handoff before state exists") || !strings.Contains(body, "0 / 1500") {
+		t.Fatalf("unexpected handoff-only project body:\n%s", body)
+	}
+}
+
+func TestLoginPostFormOnlyAndSecureCookie(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h := newAuthOnlyHandler(testWebToken, func() time.Time { return now })
+
+	// Query-string token alone must be rejected.
+	req := httptest.NewRequest(http.MethodPost, "/web/login?token="+testWebToken, nil)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("query token login got %d, want 401", rec.Code)
+	}
+
+	// Plain HTTP does not set Secure.
+	form := url.Values{"token": {testWebToken}}
+	req = httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("plain HTTP login got %d, want 303", rec.Code)
+	}
+	if rec.Result().Cookies()[0].Secure {
+		t.Fatalf("expected Secure=false over plain HTTP")
+	}
+
+	// X-Forwarded-Proto: https sets Secure=true on both login and logout cookies.
+	req = httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("proxied HTTPS login got %d, want 303", rec.Code)
+	}
+	sc := rec.Result().Cookies()[0]
+	if !sc.Secure {
+		t.Fatalf("expected Secure=true with X-Forwarded-Proto: https")
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/web/logout", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.AddCookie(sc)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("proxied HTTPS logout got %d, want 303", rec.Code)
+	}
+	outCookie := rec.Result().Cookies()[0]
+	if !outCookie.Secure || outCookie.MaxAge >= 0 {
+		t.Fatalf("expected Secure=true expired cookie on logout, got %+v", outCookie)
+	}
+}
+
+func TestLoginRateLimit429(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h := newAuthOnlyHandler(testWebToken, func() time.Time { return now })
+
+	postLogin := func(ip, token string) *httptest.ResponseRecorder {
+		form := url.Values{"token": {token}}
+		req := httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = ip + ":12345"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	for i := 0; i < maxLoginFailuresPerMin; i++ {
+		rec := postLogin("192.0.2.10", "wrong")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d got %d, want 401", i+1, rec.Code)
+		}
+	}
+
+	// 11th attempt from the same IP is rate-limited even with the right token.
+	rec := postLogin("192.0.2.10", testWebToken)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("11th attempt got %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected Retry-After header on 429 response")
+	}
+
+	// A different IP is unaffected.
+	rec = postLogin("192.0.2.20", testWebToken)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("other IP got %d, want 303", rec.Code)
+	}
+
+	// After the sliding window expires, the original IP can log in again.
+	now = now.Add(loginRateWindow + time.Second)
+	rec = postLogin("192.0.2.10", testWebToken)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("original IP after window got %d, want 303", rec.Code)
+	}
+}

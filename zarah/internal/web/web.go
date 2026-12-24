@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"errors"
 	"fmt"
@@ -93,14 +94,19 @@ func NewHandler(opts Options) (http.Handler, error) {
 }
 
 // rejectTraversal blocks any dot-dot traversal BEFORE http.ServeMux cleans paths.
+// Only the path component is inspected so search queries like ?q=v1..v2 remain valid.
 func rejectTraversal(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.ToLower(r.URL.RawPath)
 		path := strings.ToLower(r.URL.Path)
+		reqPath := r.RequestURI
+		if qIdx := strings.IndexByte(reqPath, '?'); qIdx >= 0 {
+			reqPath = reqPath[:qIdx]
+		}
+		reqPath = strings.ToLower(reqPath)
 		if strings.Contains(raw, "..") || strings.Contains(raw, "%2e%2e") ||
 			strings.Contains(path, "..") || strings.Contains(path, "%2e%2e") ||
-			strings.Contains(strings.ToLower(r.RequestURI), "%2e%2e") ||
-			strings.Contains(r.RequestURI, "..") {
+			strings.Contains(reqPath, "..") || strings.Contains(reqPath, "%2e%2e") {
 			http.Error(w, "invalid path", http.StatusBadRequest)
 			return
 		}
@@ -114,11 +120,14 @@ func (c *console) renderPage(w http.ResponseWriter, status int, name string, dat
 		http.Error(w, "template not found", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if err := t.ExecuteTemplate(w, "layout", data); err != nil {
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "layout", data); err != nil {
+		http.Error(w, "template render failed", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
 }
 
 func (c *console) renderLogin(w http.ResponseWriter, status int, errMsg string) {
@@ -129,10 +138,10 @@ func (c *console) renderLogin(w http.ResponseWriter, status int, errMsg string) 
 	}{Title: "Sign in", ShowNav: false, Error: errMsg})
 }
 
-func (c *console) handleStyleCSS(w http.ResponseWriter, _ *http.Request) {
+func (c *console) handleStyleCSS(w http.ResponseWriter, r *http.Request) {
 	data, err := assets.ReadFile("static/style.css")
 	if err != nil {
-		http.NotFound(w, nil)
+		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -248,14 +257,23 @@ func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid repo_id", http.StatusBadRequest)
 		return
 	}
+	active := c.activeHandoff(repoID)
 	doc, ok, err := c.store.LoadState(repoID)
 	if err != nil {
 		http.Error(w, "failed to read project state", http.StatusInternalServerError)
 		return
 	}
-	if !ok {
+	if !ok && active == nil {
 		http.NotFound(w, r)
 		return
+	}
+	if !ok {
+		doc.Frontmatter.RepoID = repoID
+		if repoID == projectid.GlobalRepoID {
+			doc.Frontmatter.TokenBudget = 500
+		} else {
+			doc.Frontmatter.TokenBudget = 1500
+		}
 	}
 
 	c.renderPage(w, http.StatusOK, "project", struct {
@@ -270,7 +288,7 @@ func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
 		ShowNav:       true,
 		RepoID:        repoID,
 		Doc:           doc,
-		ActiveHandoff: c.activeHandoff(repoID),
+		ActiveHandoff: active,
 		LogDates:      c.listLogDates(repoID),
 	})
 }

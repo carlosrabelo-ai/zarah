@@ -7,25 +7,32 @@ import (
 	"encoding/hex"
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	sessionCookieName = "zarah_session"
-	sessionTTL        = 12 * time.Hour
-	sessionMaxAge     = 43200
-	maxLoginBodyBytes = 4096
-	cspHeaderValue    = "default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'"
+	sessionCookieName      = "zarah_session"
+	sessionTTL             = 12 * time.Hour
+	sessionMaxAge          = 43200
+	maxLoginBodyBytes      = 4096
+	maxLoginFailuresPerMin = 10
+	loginRateWindow        = time.Minute
+	cspHeaderValue         = "default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'"
 )
 
 type sessionAuth struct {
-	token  string
-	key    []byte
-	now    func() time.Time
-	render func(w http.ResponseWriter, status int, errMsg string)
+	tokenDigest [sha256.Size]byte
+	key         []byte
+	now         func() time.Time
+	render      func(w http.ResponseWriter, status int, errMsg string)
+
+	mu       sync.Mutex
+	failures map[string][]time.Time
 }
 
 func newSessionAuth(token string, now func() time.Time, renderLogin func(http.ResponseWriter, int, string)) *sessionAuth {
@@ -37,11 +44,60 @@ func newSessionAuth(token string, now func() time.Time, renderLogin func(http.Re
 		renderLogin = defaultRenderLogin
 	}
 	return &sessionAuth{
-		token:  token,
-		key:    sum[:],
-		now:    now,
-		render: renderLogin,
+		tokenDigest: sha256.Sum256([]byte(token)),
+		key:         sum[:],
+		now:         now,
+		render:      renderLogin,
+		failures:    make(map[string][]time.Time),
 	}
+}
+
+func isSecureRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func (a *sessionAuth) pruneLocked(ip string, now time.Time) []time.Time {
+	cutoff := now.Add(-loginRateWindow)
+	entries := a.failures[ip]
+	kept := entries[:0]
+	for _, ts := range entries {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) == 0 {
+		delete(a.failures, ip)
+		return nil
+	}
+	a.failures[ip] = kept
+	return kept
+}
+
+func (a *sessionAuth) isRateLimited(ip string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.pruneLocked(ip, now)) >= maxLoginFailuresPerMin
+}
+
+func (a *sessionAuth) recordFailure(ip string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	kept := a.pruneLocked(ip, now)
+	a.failures[ip] = append(kept, now)
+}
+
+func (a *sessionAuth) clearFailures(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.failures, ip)
 }
 
 func defaultRenderLogin(w http.ResponseWriter, status int, errMsg string) {
@@ -119,24 +175,33 @@ func (a *sessionAuth) handleLoginGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *sessionAuth) handleLoginPost(w http.ResponseWriter, r *http.Request) {
+	now := a.now().UTC()
+	ip := clientIP(r)
+	if a.isRateLimited(ip, now) {
+		w.Header().Set("Retry-After", "60")
+		a.render(w, http.StatusTooManyRequests, "Too many login attempts. Try again later.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBodyBytes)
 	if err := r.ParseForm(); err != nil {
 		a.render(w, http.StatusBadRequest, "Invalid request.")
 		return
 	}
-	provided := []byte(r.FormValue("token"))
-	expected := []byte(a.token)
-	if len(provided) != len(expected) || subtle.ConstantTimeCompare(provided, expected) != 1 {
+	provided := sha256.Sum256([]byte(r.PostFormValue("token")))
+	if subtle.ConstantTimeCompare(provided[:], a.tokenDigest[:]) != 1 {
+		a.recordFailure(ip, now)
 		a.render(w, http.StatusUnauthorized, "Invalid token.")
 		return
 	}
-	exp := a.now().UTC().Add(sessionTTL).Unix()
+	a.clearFailures(ip)
+	exp := now.Add(sessionTTL).Unix()
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    a.sign(exp),
 		Path:     "/web/",
 		MaxAge:   sessionMaxAge,
 		HttpOnly: true,
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, "/web/", http.StatusSeeOther)
@@ -149,6 +214,7 @@ func (a *sessionAuth) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/web/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, "/web/login", http.StatusSeeOther)
