@@ -42,7 +42,7 @@ Gates:
 | 004 | `done` | 003 | [Markdown store and compaction](004-markdown-store-and-compaction.md) |
 | 005 | `done` | 004 | [SQLite FTS5 search index](005-sqlite-fts5-search-index.md) |
 | 006 | `done` | 004, 005 | [MCP stdio server](006-mcp-stdio-server.md) |
-| 007 | `draft` | 004, 005 | [Lifecycle hooks](007-lifecycle-hooks.md) |
+| 007 | `implementing` | 004, 005 | [Lifecycle hooks](007-lifecycle-hooks.md) |
 | 008 | `draft` | 006, 007 | [Agent plugins](008-agent-plugins.md) |
 | 009 | `draft` | 003, 004, 005 | [Repository bootstrap](009-repo-bootstrap.md) |
 | 010 | `draft` | 004, 006, 007, 008 | [Cross-agent handoff](010-cross-agent-handoff.md) |
