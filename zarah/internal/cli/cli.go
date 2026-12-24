@@ -1,0 +1,111 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/config"
+)
+
+const (
+	exitOK    = 0
+	exitUsage = 2
+)
+
+// GlobalOptions holds flags accepted before the subcommand name.
+type GlobalOptions struct {
+	ConfigPath string
+	DataDir    string
+}
+
+func loadConfig(opts GlobalOptions) (config.Config, error) {
+	cfg, err := config.Load(opts.ConfigPath)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if opts.DataDir != "" {
+		cfg.DataDir = opts.DataDir
+	}
+	return cfg, nil
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprintln(w, "zarah - Persistent file-first Markdown memory for coding agents")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  zarah [--config <path>] [--data-dir <path>] <command> [args]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Commands:")
+	fmt.Fprintln(w, "  help       Show this usage summary")
+	fmt.Fprintln(w, "  version    Print version information")
+	fmt.Fprintln(w, "  id         Resolve path-agnostic project ID")
+	fmt.Fprintln(w, "  state      Print project memory state")
+	fmt.Fprintln(w, "  append     Append a typed memory event")
+	fmt.Fprintln(w, "  reindex    Rebuild or sync the SQLite FTS5 index")
+	fmt.Fprintln(w, "  search     Search project memory with BM25 ranking")
+	fmt.Fprintln(w, "  mcp        Run the MCP stdio server")
+	fmt.Fprintln(w, "  hook       Run session-start or session-end lifecycle hook")
+	fmt.Fprintln(w, "  plugin     Manage agent plugin bundles")
+	fmt.Fprintln(w, "  bootstrap  Seed initial memory from repo manifests and Git log")
+	fmt.Fprintln(w, "  handoff    Write, inspect, or clear cross-agent handoff state")
+	fmt.Fprintln(w, "  spool      Inspect offline sync spool status")
+	fmt.Fprintln(w, "  sync       Synchronize with a remote zarah server")
+	fmt.Fprintln(w, "  serve      Run the HTTP/REST sync server")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Global flags:")
+	fmt.Fprintln(w, "  --config <path>    Path to YAML configuration file")
+	fmt.Fprintln(w, "  --data-dir <path>  Override data directory")
+	fmt.Fprintln(w, "  --version          Print version information")
+	fmt.Fprintln(w, "  -h, --help         Show this usage summary")
+}
+
+// Run parses global flags and dispatches the selected subcommand, returning a process exit code.
+func Run(args []string, _ io.Reader, stdout, stderr io.Writer, version string) int {
+	if version == "" {
+		version = "dev"
+	}
+
+	var opts GlobalOptions
+	var showVersion bool
+
+	fs := flag.NewFlagSet("zarah", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&opts.ConfigPath, "config", "", "path to YAML configuration file")
+	fs.StringVar(&opts.DataDir, "data-dir", "", "override data directory")
+	fs.BoolVar(&showVersion, "version", false, "print version information")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage(stdout)
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah: %v\n", err)
+		return exitUsage
+	}
+
+	if showVersion {
+		fmt.Fprintf(stdout, "zarah %s\n", version)
+		return exitOK
+	}
+
+	rest := fs.Args()
+	if len(rest) == 0 {
+		printUsage(stdout)
+		return exitOK
+	}
+
+	cmd := rest[0]
+	switch cmd {
+	case "help":
+		printUsage(stdout)
+		return exitOK
+	case "version":
+		fmt.Fprintf(stdout, "zarah %s\n", version)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
+		return exitUsage
+	}
+}
