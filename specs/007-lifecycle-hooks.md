@@ -171,5 +171,5 @@ Check a box only in the change that implements that task. One change implements 
 
 - [x] 007.1 Implement hook input parser and privacy boundary — add `zarah/internal/hooks/input.go` and privacy tests ensuring `transcript`/`transcript_path` are ignored and never read; verify tests pass.
 - [x] 007.2 Implement `session-start` handler and output formatters — add `session-start` logic and `text`/`json`/`claude`/`antigravity` formatters in `zarah/internal/hooks/hooks.go` with tests; verify `go test -v ./zarah/internal/hooks/...` passes.
-- [ ] 007.3 Implement `session-end` handler — add `session-end` explicit distilled event flush, compaction, incremental reindex, and non-blocking drain logic with `hooks_test.go`; verify `go test -v ./zarah/internal/hooks/...` passes.
+- [x] 007.3 Implement `session-end` handler — add `session-end` explicit distilled event flush, compaction, incremental reindex, and non-blocking drain logic with `hooks_test.go`; verify `go test -v ./zarah/internal/hooks/...` passes.
 - [ ] 007.4 Wire `zarah hook` CLI commands — register `zarah hook session-start` and `zarah hook session-end` (with `--project`, `--format`) in `zarah/internal/cli/`; verify exit code `2` on unknown hook names and run the end-to-end privacy checkpoint.

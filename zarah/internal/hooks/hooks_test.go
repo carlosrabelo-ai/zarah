@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
@@ -297,5 +298,182 @@ func TestCamelCaseTranscriptPathIgnored(t *testing.T) {
 		if strings.Contains(out.AdditionalContext, secret) {
 			t.Fatalf("secret %q leaked into AdditionalContext", secret)
 		}
+	}
+}
+
+func TestPrivacyBoundaryDiscardsTranscriptFields(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	repoDir := t.TempDir()
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	sentinel := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(sentinel, []byte("SENTINEL_FILE_SECRET"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"cwd":             repoDir,
+		"session_id":      "PRIVATE_SESSION_ID",
+		"transcript_path": sentinel,
+		"transcript":      "SECRET_RAW_TRANSCRIPT_BODY",
+		"messages":        []map[string]string{{"role": "user", "content": "SECRET_PROMPT_TEXT"}},
+		"events": []map[string]any{
+			{"type": "NEXT", "content": "Persist only explicit distilled note", "tags": []string{"privacy"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+	out, err := SessionEnd(ctx, Options{
+		DataDir:   dataDir,
+		MachineID: "dev-box",
+		Stderr:    &stderr,
+		Now:       func() time.Time { return now },
+	}, "", strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatalf("SessionEnd error: %v", err)
+	}
+	if out.Appended != 1 {
+		t.Fatalf("expected 1 appended event, got %+v (stderr=%q)", out, stderr.String())
+	}
+
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	stateBytes, err := os.ReadFile(store.StatePath(out.RepoID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.LoadAllEvents(out.RepoID)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("LoadAllEvents: len=%d err=%v", len(events), err)
+	}
+
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idx.Close()
+
+	for _, secret := range []string{"SENTINEL_FILE_SECRET", "SECRET_RAW_TRANSCRIPT_BODY", "SECRET_PROMPT_TEXT", "PRIVATE_SESSION_ID"} {
+		if strings.Contains(string(stateBytes), secret) {
+			t.Fatalf("secret %q leaked into state.md", secret)
+		}
+		if strings.Contains(events[0].Content, secret) {
+			t.Fatalf("secret %q leaked into log event", secret)
+		}
+		hits, err := idx.Search(ctx, index.SearchRequest{Query: secret, RepoID: out.RepoID})
+		if err != nil || len(hits) != 0 {
+			t.Fatalf("secret %q leaked into index.db: hits=%+v err=%v", secret, hits, err)
+		}
+	}
+}
+
+func TestSessionEndFlushesCompactsAndReindexes(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	repoDir := t.TempDir()
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	id, err := projectid.Resolve(repoDir, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	// Seed a WIP that expires before `now` and a baseline DECISION appended while WIP is still fresh.
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    id.RepoID,
+		Type:      memory.EventWIP,
+		Content:   "Old expired work in progress item",
+		MachineID: "dev-box",
+		Now:       now.AddDate(0, 0, -20),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    id.RepoID,
+		Type:      memory.EventDecision,
+		Content:   "Keep markdown files as source of truth",
+		MachineID: "dev-box",
+		Now:       now.AddDate(0, 0, -10),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"cwd": repoDir,
+		"events": []map[string]any{
+			{"type": "NEXT", "content": "Wire spool drain callback", "tags": []string{"sync"}},
+			{"type": "DECISION", "content": "keep markdown files as source of truth!"},
+			{"type": "BOGUS", "content": "should be skipped"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	captured := false
+	var stderr bytes.Buffer
+	out, err := SessionEnd(ctx, Options{
+		DataDir:   dataDir,
+		MachineID: "dev-box",
+		Store:     store,
+		Stderr:    &stderr,
+		Now:       func() time.Time { return now },
+		Handoff: HandoffHooks{
+			CaptureHandoff: func(_ context.Context, repoID, dir, _ string) error {
+				captured = repoID == id.RepoID && dir != ""
+				return nil
+			},
+		},
+	}, "", strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatalf("SessionEnd error: %v", err)
+	}
+	if out.Appended != 1 || out.Deduplicated != 1 || !out.Compacted || out.Evicted != 1 {
+		t.Fatalf("unexpected EndOutput: %+v (stderr=%q)", out, stderr.String())
+	}
+	if !captured {
+		t.Fatalf("expected CaptureHandoff callback to be invoked")
+	}
+	if !strings.Contains(stderr.String(), "skipped event") {
+		t.Fatalf("expected warning for invalid event on stderr, got %q", stderr.String())
+	}
+
+	idx, needsRebuild, err := index.Open(dataDir)
+	if err != nil || needsRebuild {
+		t.Fatalf("expected rebuilt index: needsRebuild=%v err=%v", needsRebuild, err)
+	}
+	defer idx.Close()
+	hits, err := idx.Search(ctx, index.SearchRequest{Query: "spool", RepoID: id.RepoID})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("expected new event indexed in FTS5, got hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestSessionEndToleratesDrainFailureAndMalformedStdin(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	var stderr bytes.Buffer
+
+	out, err := SessionEnd(ctx, Options{
+		DataDir:   dataDir,
+		MachineID: "dev-box",
+		Stderr:    &stderr,
+		Sync: SyncHooks{
+			Timeout: 50 * time.Millisecond,
+			DrainSpool: func(_ context.Context) (int, int, error) {
+				return 0, 3, errors.New("network offline")
+			},
+		},
+	}, t.TempDir(), strings.NewReader(`{malformed json`))
+	if err != nil {
+		t.Fatalf("expected nil error on malformed stdin + drain failure, got %v", err)
+	}
+	if out.SpoolPending != 3 || out.Synced != 0 {
+		t.Fatalf("unexpected EndOutput: %+v", out)
+	}
+	if !strings.Contains(stderr.String(), "ignoring malformed stdin JSON") || !strings.Contains(stderr.String(), "spool drain skipped") {
+		t.Fatalf("expected warnings on stderr, got %q", stderr.String())
 	}
 }
