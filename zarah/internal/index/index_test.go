@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +105,10 @@ func TestDeleteAndRebuildEquivalence(t *testing.T) {
 	if !stats1.Rebuilt || stats1.EventsCount != len(seeded) || idx.NeedsRebuild() {
 		t.Fatalf("unexpected initial rebuild stats: %+v (needsRebuild=%v)", stats1, idx.NeedsRebuild())
 	}
+	hitsBefore, err := idx.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID})
+	if err != nil || len(hitsBefore) != 1 {
+		t.Fatalf("search before delete failed: hits=%+v err=%v", hitsBefore, err)
+	}
 	if err := idx.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +132,13 @@ func TestDeleteAndRebuildEquivalence(t *testing.T) {
 	}
 	if stats2.EventsCount != stats1.EventsCount {
 		t.Fatalf("event count mismatch: %d vs %d", stats2.EventsCount, stats1.EventsCount)
+	}
+	hitsAfter, err := idx2.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID})
+	if err != nil {
+		t.Fatalf("search after rebuild failed: %v", err)
+	}
+	if !reflect.DeepEqual(hitsBefore, hitsAfter) {
+		t.Fatalf("search hits differ after rebuild:\nbefore: %+v\nafter:  %+v", hitsBefore, hitsAfter)
 	}
 	for _, res := range seeded {
 		ok, err := idx2.HasEvent(ctx, res.Event.ID.String())
@@ -356,5 +369,114 @@ func TestNoDuplicateHitsBetweenLogAndState(t *testing.T) {
 	}
 	if count, err := idx.EventCount(ctx); err != nil || count != 4 {
 		t.Fatalf("expected 4 rows after idempotent upsert, got %d err=%v", count, err)
+	}
+}
+
+func TestSearchFiltersByRepoAndTypeAndBM25Ranking(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	now := time.Date(2026, 12, 24, 14, 0, 0, 0, time.UTC)
+
+	repoA := "alpha-000000000001"
+	repoB := "bravo-000000000002"
+
+	appendItem := func(repoID string, evType memory.EventType, content string, tags []string, offset time.Duration) string {
+		t.Helper()
+		res, err := store.Append(memory.AppendRequest{
+			RepoID:    repoID,
+			Type:      evType,
+			Content:   content,
+			Tags:      tags,
+			MachineID: "dev-box",
+			Now:       now.Add(offset),
+		})
+		if err != nil {
+			t.Fatalf("append %s: %v", content, err)
+		}
+		return res.Event.ID.String()
+	}
+
+	// Content-only match in repoA (DECISION).
+	contentOnlyID := appendItem(repoA, memory.EventDecision, "Configure compaction budget for markdown storage", []string{"storage"}, 0)
+	// Tag+content match in repoA (WIP) should outrank content-only due to 2.0 tag weight.
+	tagBoostedID := appendItem(repoA, memory.EventWIP, "Tune compaction thresholds and eviction ordering", []string{"compaction"}, time.Minute)
+	// DEAD_END in repoA.
+	deadEndID := appendItem(repoA, memory.EventDeadEnd, "Dynamic compaction plugin crashed during build", []string{"plugin"}, 2*time.Minute)
+	// Match in repoB.
+	repoBID := appendItem(repoB, memory.EventDecision, "Reuse deterministic compaction across workers", []string{"compaction"}, 3*time.Minute)
+
+	idx, _, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer idx.Close()
+	if _, err := idx.RebuildAll(ctx); err != nil {
+		t.Fatalf("RebuildAll: %v", err)
+	}
+
+	// Repo filter + BM25 tag boost ordering + snippet brackets.
+	hitsA, err := idx.Search(ctx, SearchRequest{Query: "compaction", RepoID: repoA})
+	if err != nil {
+		t.Fatalf("search repoA: %v", err)
+	}
+	if len(hitsA) != 3 {
+		t.Fatalf("expected 3 hits in repoA, got %d: %+v", len(hitsA), hitsA)
+	}
+	if hitsA[0].EventID != tagBoostedID {
+		t.Fatalf("expected tag-boosted hit %s first, got %s (scores: %v, %v, %v)",
+			tagBoostedID, hitsA[0].EventID, hitsA[0].Score, hitsA[1].Score, hitsA[2].Score)
+	}
+	if hitsA[0].Score >= hitsA[1].Score {
+		t.Fatalf("expected strictly lower BM25 score for top hit: %v >= %v", hitsA[0].Score, hitsA[1].Score)
+	}
+	if !strings.Contains(hitsA[0].Snippet, "[") || !strings.Contains(hitsA[0].Snippet, "]") {
+		t.Fatalf("expected highlighted snippet brackets, got %q", hitsA[0].Snippet)
+	}
+	if len(hitsA[0].Tags) != 1 || hitsA[0].Tags[0] != "compaction" {
+		t.Fatalf("unexpected tags on top hit: %v", hitsA[0].Tags)
+	}
+
+	// Cross-repo search includes repoB.
+	hitsAll, err := idx.Search(ctx, SearchRequest{Query: "compaction"})
+	if err != nil || len(hitsAll) != 4 {
+		t.Fatalf("expected 4 cross-repo hits, got %d err=%v", len(hitsAll), err)
+	}
+	foundB := false
+	for _, h := range hitsAll {
+		if h.EventID == repoBID {
+			foundB = true
+		}
+	}
+	if !foundB {
+		t.Fatalf("expected repoB hit %s in cross-repo search", repoBID)
+	}
+
+	// Single-type and multi-type filtering.
+	onlyDead, err := idx.Search(ctx, SearchRequest{Query: "compaction", RepoID: repoA, Types: []memory.EventType{memory.EventDeadEnd}})
+	if err != nil || len(onlyDead) != 1 || onlyDead[0].EventID != deadEndID {
+		t.Fatalf("single type filter mismatch: hits=%+v err=%v", onlyDead, err)
+	}
+	multiType, err := idx.Search(ctx, SearchRequest{Query: "compaction", RepoID: repoA, Types: []memory.EventType{memory.EventDecision, memory.EventDeadEnd}})
+	if err != nil || len(multiType) != 2 {
+		t.Fatalf("multi type filter mismatch: hits=%+v err=%v", multiType, err)
+	}
+	_ = contentOnlyID
+
+	// Limit enforcement and bounds clamping.
+	limited, err := idx.Search(ctx, SearchRequest{Query: "compaction", Limit: 1})
+	if err != nil || len(limited) != 1 {
+		t.Fatalf("expected 1 hit with Limit=1, got %d err=%v", len(limited), err)
+	}
+	if normalizeLimit(0) != DefaultSearchLimit || normalizeLimit(-5) != DefaultSearchLimit || normalizeLimit(500) != MaxSearchLimit {
+		t.Fatalf("unexpected normalizeLimit results")
+	}
+
+	// Empty, punctuation-only, and bare operator queries return zero results without error.
+	for _, q := range []string{"", "   ", "()^:+-", "NOT AND OR"} {
+		empty, err := idx.Search(ctx, SearchRequest{Query: q})
+		if err != nil || len(empty) != 0 {
+			t.Fatalf("expected empty result for %q, got %+v err=%v", q, empty, err)
+		}
 	}
 }
