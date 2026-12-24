@@ -1,6 +1,6 @@
 # 015 — Hardening, Post-Release Alignment, and User Guide
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014`
 
 ## Goal
@@ -286,4 +286,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 015.11 Harden `plugins`, `bootstrap`, and `handoff` — preserve file modes (`0600`) and quote `binPath` in hooks while dropping unused `antigravityManifest`; tighten `bootstrap` secret regexes (`sk-` word boundary + modern tokens) and resolve symlinks before `IsSensitiveFile`; add UTF-8-safe `FromAgent` truncation, header sanitization, and secret filtering in `handoff`.
 - [x] 015.12 Align specs `000`, `002`, `007`–`014` — update specs with concise notes reflecting `zarah-server` `.deb`, monotonic versioning, `bootstrap` spool wiring, `handoff` no-empty-dir fast-path, `SyncHooks.OnAppend`, `plugin` flags, and `015` hardening contracts.
 - [x] 015.13 Fix existing docs (EN + PT-BR) — fix `zarah search`, `zarah plugin export --tool`, `--scope workspace`, Claude Code / Antigravity / Cursor / Gemini / Codex manual snippets, hardened `systemd` unit, and document `zarah-server` `.deb` and `zarah sync --global` across `README*.md`, `docs/architecture*.md`, and `docs/mcp-and-hooks*.md`.
-- [ ] 015.14 Write bilingual user guide — create `docs/user-guide.md` and `docs/user-guide-PT.md` covering daily memory workflow, step-by-step multi-machine setup, and operations/maintenance with empty heading diff, linked from `README.md` and `README-PT.md`.
+- [x] 015.14 Write bilingual user guide — create `docs/user-guide.md` and `docs/user-guide-PT.md` covering daily memory workflow, step-by-step multi-machine setup, and operations/maintenance with empty heading diff, linked from `README.md` and `README-PT.md`.

@@ -19,7 +19,7 @@ Persistent file-first Markdown memory system for coding agents with zero-LLM det
 
 zarah gives coding agents durable, token-bounded memory across sessions without relying on external LLM APIs or cloud services. All authoritative data lives on disk as Markdown under `projects/<repo-id>/` (`state.md`, `handoff.md`, and append-only `log/YYYY-MM-DD.md`), while SQLite FTS5 (`index.db`) acts strictly as a disposable derived index.
 
-A strict privacy boundary ensures raw transcripts, prompt histories, tool outputs, and secrets never leave the local machine. Optional multi-machine synchronization works over `localhost`, WireGuard, Tailscale, OpenVPN, ZeroTier, SSH tunnels, or a TLS reverse proxy using a single static Linux binary (`CGO_ENABLED=0`). See [Architecture Guide](docs/architecture.md) and [MCP, Hooks, and Plugins Guide](docs/mcp-and-hooks.md) for deep technical details.
+A strict privacy boundary ensures raw transcripts, prompt histories, tool outputs, and secrets never leave the local machine. Optional multi-machine synchronization works over `localhost`, WireGuard, Tailscale, OpenVPN, ZeroTier, SSH tunnels, or a TLS reverse proxy using a single static Linux binary (`CGO_ENABLED=0`). See [User Guide](docs/user-guide.md), [Architecture Guide](docs/architecture.md), and [MCP, Hooks, and Plugins Guide](docs/mcp-and-hooks.md) for daily workflows, setup, and technical details.
 
 ## Prerequisites
 

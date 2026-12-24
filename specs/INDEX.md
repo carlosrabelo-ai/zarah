@@ -51,4 +51,4 @@ Gates:
 | 012 | `done` | 004, 005, 010, 011 | [Sync server](012-sync-server.md) |
 | 013 | `done` | 004, 005, 010, 012 | [Web console](013-web-console.md) |
 | 014 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013 | [Documentation](014-documentation.md) |
-| 015 | `implementing` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014 | [Hardening, post-release alignment, and user guide](015-hardening-and-user-guide.md) |
+| 015 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014 | [Hardening, post-release alignment, and user guide](015-hardening-and-user-guide.md) |

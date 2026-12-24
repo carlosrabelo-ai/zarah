@@ -19,7 +19,7 @@ Sistema persistente de memória em Markdown (file-first) para agentes de program
 
 O zarah oferece aos agentes de programação uma memória durável e limitada em tokens entre sessões, sem depender de APIs externas de LLM ou serviços em nuvem. Todos os dados autoritativos residem em disco como Markdown em `projects/<repo-id>/` (`state.md`, `handoff.md` e `log/YYYY-MM-DD.md` *append-only*), enquanto o SQLite FTS5 (`index.db`) atua estritamente como um índice secundário descartável.
 
-Uma fronteira rígida de privacidade garante que transcrições brutas, históricos de prompts, saídas de ferramentas e segredos nunca saiam da máquina local. A sincronização multi-máquina opcional funciona via `localhost`, WireGuard, Tailscale, OpenVPN, ZeroTier, túneis SSH ou proxy reverso TLS usando um único binário Linux estático (`CGO_ENABLED=0`). Consulte o [Guia de Arquitetura](docs/architecture-PT.md) e o [Guia de MCP, Hooks e Plugins](docs/mcp-and-hooks-PT.md) para detalhes técnicos aprofundados.
+Uma fronteira rígida de privacidade garante que transcrições brutas, históricos de prompts, saídas de ferramentas e segredos nunca saiam da máquina local. A sincronização multi-máquina opcional funciona via `localhost`, WireGuard, Tailscale, OpenVPN, ZeroTier, túneis SSH ou proxy reverso TLS usando um único binário Linux estático (`CGO_ENABLED=0`). Consulte o [Guia de Uso](docs/user-guide-PT.md), o [Guia de Arquitetura](docs/architecture-PT.md) e o [Guia de MCP, Hooks e Plugins](docs/mcp-and-hooks-PT.md) para fluxos diários, configuração e detalhes técnicos.
 
 ## Pré-requisitos
 
