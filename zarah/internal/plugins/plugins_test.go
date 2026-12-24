@@ -200,3 +200,194 @@ func TestGeminiExtensionInstallAndUninstall(t *testing.T) {
 		t.Fatalf("expected gemini extension dir removed: %s", root)
 	}
 }
+
+func TestClaudeMergeIdempotentBackupAndUninstall(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	bin := "/usr/local/bin/zarah"
+
+	mcpPath := filepath.Join(home, ".claude.json")
+	settingsPath := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origMCP := []byte(`{"mcpServers":{"sibling":{"command":"other-mcp"}},"userFlag":true}` + "\n")
+	origSettings := []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo existing"}]}]},"model":"sonnet"}` + "\n")
+	if err := os.WriteFile(mcpPath, origMCP, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settingsPath, origSettings, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := InstallOptions{Tool: ToolClaude, Scope: ScopeUser, HomeDir: home, ProjectDir: proj, BinPath: bin, Version: "0.5.0"}
+	if _, err := installClaude(opts); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify one-time backups preserve original contents.
+	if bak, err := os.ReadFile(mcpPath + ".zarah.bak"); err != nil || !bytes.Equal(bak, origMCP) {
+		t.Fatalf("unexpected mcp backup: %q err=%v", string(bak), err)
+	}
+	if bak, err := os.ReadFile(settingsPath + ".zarah.bak"); err != nil || !bytes.Equal(bak, origSettings) {
+		t.Fatalf("unexpected settings backup: %q err=%v", string(bak), err)
+	}
+
+	// Second install produces zero duplicates and reports all unchanged.
+	rep2, err := installClaude(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range rep2.Changes {
+		if ch.Action != "unchanged" {
+			t.Fatalf("expected unchanged on second claude install, got %+v", ch)
+		}
+	}
+
+	// Sibling MCP server and unrelated hook survive.
+	mcpAfter, _ := os.ReadFile(mcpPath)
+	settingsAfter, _ := os.ReadFile(settingsPath)
+	if !strings.Contains(string(mcpAfter), `"sibling"`) || !strings.Contains(string(mcpAfter), `"zarah"`) {
+		t.Fatalf("unexpected merged claude mcp:\n%s", string(mcpAfter))
+	}
+	if !strings.Contains(string(settingsAfter), "echo existing") || !strings.Contains(string(settingsAfter), "--format claude") {
+		t.Fatalf("unexpected merged claude settings:\n%s", string(settingsAfter))
+	}
+	if installed, _ := claudeInstalledPaths(ScopeUser, home, proj); !installed {
+		t.Fatalf("expected claude detected as installed")
+	}
+
+	// Uninstall removes only zarah entries and skill dir.
+	if _, err := uninstallClaude(opts); err != nil {
+		t.Fatal(err)
+	}
+	mcpClean, _ := os.ReadFile(mcpPath)
+	settingsClean, _ := os.ReadFile(settingsPath)
+	if strings.Contains(string(mcpClean), `"zarah"`) || !strings.Contains(string(mcpClean), `"sibling"`) {
+		t.Fatalf("unexpected claude mcp after uninstall:\n%s", string(mcpClean))
+	}
+	if strings.Contains(string(settingsClean), "zarah hook") || !strings.Contains(string(settingsClean), "echo existing") {
+		t.Fatalf("unexpected claude settings after uninstall:\n%s", string(settingsClean))
+	}
+	if pathExists(filepath.Join(home, ".claude", "skills", "zarah-memory")) {
+		t.Fatalf("expected claude skill dir removed")
+	}
+}
+
+func TestCodexManagedBlockMergeIdempotentAndUninstall(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	bin := "/usr/local/bin/zarah"
+
+	tomlPath := filepath.Join(home, ".codex", "config.toml")
+	agentsPath := filepath.Join(home, ".codex", "AGENTS.md")
+	if err := os.MkdirAll(filepath.Dir(tomlPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origTOML := "model = \"o3\"\n"
+	origAgents := "# Existing Team Rules\n\nKeep tests fast.\n"
+	if err := os.WriteFile(tomlPath, []byte(origTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agentsPath, []byte(origAgents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := InstallOptions{Tool: ToolCodex, Scope: ScopeUser, HomeDir: home, ProjectDir: proj, BinPath: bin}
+	if _, err := installCodex(opts); err != nil {
+		t.Fatal(err)
+	}
+	rep2, err := installCodex(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range rep2.Changes {
+		if ch.Action != "unchanged" {
+			t.Fatalf("expected unchanged on second codex install, got %+v", ch)
+		}
+	}
+	if installed, _ := codexInstalledPaths(ScopeUser, home, proj); !installed {
+		t.Fatalf("expected codex detected as installed")
+	}
+
+	if _, err := uninstallCodex(opts); err != nil {
+		t.Fatal(err)
+	}
+	tomlClean, _ := os.ReadFile(tomlPath)
+	agentsClean, _ := os.ReadFile(agentsPath)
+	if string(tomlClean) != origTOML {
+		t.Fatalf("codex config.toml after uninstall = %q, want %q", string(tomlClean), origTOML)
+	}
+	if string(agentsClean) != origAgents {
+		t.Fatalf("codex AGENTS.md after uninstall = %q, want %q", string(agentsClean), origAgents)
+	}
+
+	// Workspace install into empty project deletes zarah-created files cleanly on uninstall.
+	wsOpts := opts
+	wsOpts.Scope = ScopeWorkspace
+	if _, err := installCodex(wsOpts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uninstallCodex(wsOpts); err != nil {
+		t.Fatal(err)
+	}
+	if pathExists(filepath.Join(proj, ".codex", "config.toml")) || pathExists(filepath.Join(proj, "AGENTS.md")) {
+		t.Fatalf("expected zarah-only workspace codex files removed")
+	}
+}
+
+func TestCursorMergeAndMDCInstallAndUninstall(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	bin := "/usr/local/bin/zarah"
+
+	cursorDir := filepath.Join(home, ".cursor")
+	if err := os.MkdirAll(cursorDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mcpPath := filepath.Join(cursorDir, "mcp.json")
+	hooksPath := filepath.Join(cursorDir, "hooks.json")
+	if err := os.WriteFile(mcpPath, []byte(`{"mcpServers":{"other":{"command":"x"}}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooksPath, []byte(`{"version":1,"hooks":{"sessionStart":[{"command":"echo hi"}]}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := InstallOptions{Tool: ToolCursor, Scope: ScopeUser, HomeDir: home, ProjectDir: proj, BinPath: bin}
+	if _, err := installCursor(opts); err != nil {
+		t.Fatal(err)
+	}
+	rep2, err := installCursor(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range rep2.Changes {
+		if ch.Action != "unchanged" {
+			t.Fatalf("expected unchanged on second cursor install, got %+v", ch)
+		}
+	}
+
+	mdcBytes, err := os.ReadFile(filepath.Join(cursorDir, "rules", "zarah-memory.mdc"))
+	if err != nil || !strings.Contains(string(mdcBytes), "alwaysApply: true") {
+		t.Fatalf("unexpected cursor MDC: err=%v content=%q", err, string(mdcBytes))
+	}
+	if installed, _ := cursorInstalledPaths(ScopeUser, home, proj); !installed {
+		t.Fatalf("expected cursor detected as installed")
+	}
+
+	if _, err := uninstallCursor(opts); err != nil {
+		t.Fatal(err)
+	}
+	mcpClean, _ := os.ReadFile(mcpPath)
+	hooksClean, _ := os.ReadFile(hooksPath)
+	if strings.Contains(string(mcpClean), `"zarah"`) || !strings.Contains(string(mcpClean), `"other"`) {
+		t.Fatalf("unexpected cursor mcp after uninstall:\n%s", string(mcpClean))
+	}
+	if strings.Contains(string(hooksClean), "zarah hook") || !strings.Contains(string(hooksClean), "echo hi") || !strings.Contains(string(hooksClean), `"version": 1`) {
+		t.Fatalf("unexpected cursor hooks after uninstall:\n%s", string(hooksClean))
+	}
+	if pathExists(filepath.Join(cursorDir, "rules", "zarah-memory.mdc")) {
+		t.Fatalf("expected cursor MDC rule removed")
+	}
+}
