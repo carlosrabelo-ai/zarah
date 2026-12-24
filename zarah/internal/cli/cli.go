@@ -121,6 +121,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runHook(opts, rest[1:], stdin, stdout, stderr)
 	case "plugin":
 		return runPlugin(opts, rest[1:], stdout, stderr, version)
+	case "bootstrap":
+		return runBootstrap(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
