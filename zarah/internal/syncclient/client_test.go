@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -278,5 +280,183 @@ func TestSyncClientHandoffPushPull(t *testing.T) {
 	loaded, ok, err := handoff.Load(store, "demo-000000000001")
 	if err != nil || !ok || loaded.Summary != "Newer remote task" {
 		t.Fatalf("expected newer remote handoff locally: ok=%v doc=%+v err=%v", ok, loaded, err)
+	}
+}
+
+func TestDrainSpoolRejectsUnknownEventID(t *testing.T) {
+	q := spool.NewQueue(t.TempDir())
+	ev := makeSpoolEvent(t, "demo-000000000001", "Legit event")
+	if _, err := q.Enqueue(ev); err != nil {
+		t.Fatal(err)
+	}
+	otherID, _ := uuidv7.New()
+
+	for _, returnedID := range []string{otherID.String(), "../escape"} {
+		t.Run(returnedID, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(PushResponse{
+					Results: []EventResult{{EventID: returnedID, Status: "applied"}},
+				})
+			}))
+			defer srv.Close()
+			c, _ := NewClient(Options{ServerURL: srv.URL, Token: "tok"})
+			if _, err := c.DrainSpool(context.Background(), q); err == nil {
+				t.Fatalf("expected error for unexpected event_id %q", returnedID)
+			}
+			st, err := q.Status()
+			if err != nil || st.Pending != 1 {
+				t.Fatalf("expected legit event retained in spool, got %+v err=%v", st, err)
+			}
+		})
+	}
+}
+
+func TestCrossRepoValidation(t *testing.T) {
+	wantRepo := "demo-000000000001"
+	wrongRepo := "other-000000000002"
+	wrongMD := "---\nschema_version: 1\nrepo_id: " + wrongRepo + "\nupdated_at: \"2026-12-24T10:00:00Z\"\nrevision: 1\ntoken_estimate: 10\ntoken_budget: 1500\ncounts:\n  decisions: 0\n  wip: 0\n  next: 0\n  dead_ends: 0\n---\n\n## Active Decisions\n\n_None._\n\n## Current State & Next Steps\n\n_None._\n\n## Dead Ends / Do Not Retry\n\n_None._\n"
+	wrongEv := makeSpoolEvent(t, wrongRepo, "Wrong repo event")
+	wrongHandoff := handoff.HandoffDoc{
+		SchemaVersion: handoff.SchemaVersion,
+		RepoID:        wrongRepo,
+		FromAgent:     "remote",
+		CreatedAt:     "2026-12-24T12:00:00Z",
+		ExpiresAt:     "2026-12-25T12:00:00Z",
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/state"):
+			_ = json.NewEncoder(w).Encode(PullStateResult{RepoID: wrongRepo, StateMarkdown: wrongMD})
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_ = json.NewEncoder(w).Encode(PullEventsResponse{RepoID: wantRepo, Events: []spool.SpoolEvent{wrongEv}})
+		case strings.HasSuffix(r.URL.Path, "/handoff"):
+			_ = json.NewEncoder(w).Encode(wrongHandoff)
+		}
+	}))
+	defer srv.Close()
+
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	c, _ := NewClient(Options{ServerURL: srv.URL, Token: "tok"})
+
+	if _, err := c.PullState(context.Background(), wantRepo, ""); err == nil {
+		t.Fatal("expected PullState cross-repo mismatch error")
+	}
+	if _, err := c.PullAndApplyEvents(context.Background(), dataDir, wantRepo, store, nil, time.Now().UTC()); err == nil {
+		t.Fatal("expected PullAndApplyEvents cross-repo mismatch error")
+	}
+	if _, err := c.SyncHandoff(context.Background(), wantRepo, store, time.Now().UTC(), false, true); err == nil {
+		t.Fatal("expected SyncHandoff cross-repo mismatch error")
+	}
+	if _, ok, _ := store.LoadState(wrongRepo); ok {
+		t.Fatal("wrong repo state must not be written")
+	}
+	if _, ok, _ := handoff.Load(store, wrongRepo); ok {
+		t.Fatal("wrong repo handoff must not be written")
+	}
+}
+
+func TestPullEventsStallError(t *testing.T) {
+	ev := makeSpoolEvent(t, "demo-000000000001", "Stall event")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		since := r.URL.Query().Get("since")
+		if since == "" {
+			since = ev.EventID
+		}
+		_ = json.NewEncoder(w).Encode(PullEventsResponse{
+			RepoID:    "demo-000000000001",
+			Events:    nil,
+			HasMore:   true,
+			NextSince: since,
+		})
+	}))
+	defer srv.Close()
+
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	if err := SaveSyncState(dataDir, map[string]RepoSyncState{"demo-000000000001": {LastEventID: ev.EventID}}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := NewClient(Options{ServerURL: srv.URL, Token: "tok"})
+	_, err := c.PullAndApplyEvents(context.Background(), dataDir, "demo-000000000001", store, nil, time.Now().UTC())
+	if err == nil || !strings.Contains(err.Error(), "pull events stalled") {
+		t.Fatalf("expected stall error, got %v", err)
+	}
+}
+
+func TestSyncStateFlock(t *testing.T) {
+	dataDir := t.TempDir()
+	const workers = 16
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			key := fmt.Sprintf("repo-%02d", idx)
+			err := UpdateSyncState(dataDir, func(st map[string]RepoSyncState) error {
+				st[key] = RepoSyncState{StateETag: fmt.Sprintf(`"etag-%d"`, idx)}
+				return nil
+			})
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent UpdateSyncState failed: %v", err)
+	}
+	states, err := LoadSyncState(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != workers {
+		t.Fatalf("expected %d keys preserved under flock, got %d", workers, len(states))
+	}
+}
+
+func TestSyncHandoffRFC3339LWW(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	repoID := "demo-000000000001"
+	// Local: 2026-12-24T22:00:00Z
+	localTime := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	// Remote: 2026-12-24T19:00:00-04:00 (== 23:00:00Z, newer in UTC despite smaller lexical string).
+	remote := handoff.HandoffDoc{
+		SchemaVersion: handoff.SchemaVersion,
+		RepoID:        repoID,
+		FromAgent:     "remote-tz",
+		CreatedAt:     "2026-12-24T19:00:00-04:00",
+		ExpiresAt:     "2026-12-26T00:00:00Z",
+		Summary:       "Newer UTC via offset",
+	}
+	if _, err := handoff.Capture(store, handoff.CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "local",
+		Summary:   "Older UTC",
+		Now:       localTime,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(remote)
+	}))
+	defer srv.Close()
+
+	c, _ := NewClient(Options{ServerURL: srv.URL, Token: "tok"})
+	action, err := c.SyncHandoff(context.Background(), repoID, store, localTime.Add(2*time.Hour), false, false)
+	if err != nil || action != "pulled" {
+		t.Fatalf("expected newer UTC offset handoff pulled, got action=%q err=%v", action, err)
+	}
+
+	// Malformed remote created_at must be rejected.
+	remote.CreatedAt = "not-a-timestamp"
+	if _, err := c.SyncHandoff(context.Background(), repoID, store, localTime.Add(2*time.Hour), false, true); err == nil {
+		t.Fatal("expected error for malformed remote created_at")
 	}
 }

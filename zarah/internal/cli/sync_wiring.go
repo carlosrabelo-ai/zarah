@@ -9,6 +9,7 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
 	"github.com/carlosrabelo/zarah/zarah/internal/hooks"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
+	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 	"github.com/carlosrabelo/zarah/zarah/internal/spool"
 	"github.com/carlosrabelo/zarah/zarah/internal/syncclient"
 )
@@ -34,6 +35,9 @@ func applyPulledState(dataDir, repoID string, store *memory.Store, res syncclien
 	if err != nil {
 		return fmt.Errorf("parse pulled state: %w", err)
 	}
+	if doc.Frontmatter.RepoID != repoID {
+		return fmt.Errorf("pulled state repo_id mismatch: got %q, want %q", doc.Frontmatter.RepoID, repoID)
+	}
 	if err := store.WithLock(repoID, func() error {
 		_, wErr := store.WriteStateAtomic(doc)
 		return wErr
@@ -41,14 +45,12 @@ func applyPulledState(dataDir, repoID string, store *memory.Store, res syncclien
 		return err
 	}
 	if res.ETag != "" {
-		states, err := syncclient.LoadSyncState(dataDir)
-		if err != nil {
-			return err
-		}
-		rs := states[repoID]
-		rs.StateETag = res.ETag
-		states[repoID] = rs
-		return syncclient.SaveSyncState(dataDir, states)
+		return syncclient.UpdateSyncState(dataDir, func(states map[string]syncclient.RepoSyncState) error {
+			rs := states[repoID]
+			rs.StateETag = res.ETag
+			states[repoID] = rs
+			return nil
+		})
 	}
 	return nil
 }
@@ -76,14 +78,32 @@ func makeHookSyncCallbacks(cfg config.Config, store *memory.Store, version strin
 		return sh
 	}
 
-	sh.PullState = func(ctx context.Context, repoID string) error {
+	pullOneState := func(ctx context.Context, targetRepoID string) error {
 		states, _ := syncclient.LoadSyncState(cfg.DataDir)
-		etag := states[repoID].StateETag
-		res, pErr := client.PullState(ctx, repoID, etag)
+		etag := states[targetRepoID].StateETag
+		res, pErr := client.PullState(ctx, targetRepoID, etag)
 		if pErr != nil || res.NotModified {
 			return pErr
 		}
-		return applyPulledState(cfg.DataDir, repoID, store, res)
+		return applyPulledState(cfg.DataDir, targetRepoID, store, res)
+	}
+
+	sh.PullState = func(ctx context.Context, repoID string) error {
+		projErr := pullOneState(ctx, repoID)
+		if cfg.IncludeGlobal && repoID != projectid.GlobalRepoID {
+			if gErr := pullOneState(ctx, projectid.GlobalRepoID); gErr != nil {
+				fmt.Fprintf(stderr, "zarah hook: global state pull skipped: %v\n", gErr)
+			}
+		}
+		if _, hErr := client.SyncHandoff(ctx, repoID, store, time.Now().UTC(), false, true); hErr != nil {
+			fmt.Fprintf(stderr, "zarah hook: handoff pull skipped: %v\n", hErr)
+		}
+		return projErr
+	}
+
+	sh.PushHandoff = func(ctx context.Context, repoID string) error {
+		_, hErr := client.SyncHandoff(ctx, repoID, store, time.Now().UTC(), true, false)
+		return hErr
 	}
 
 	sh.DrainSpool = func(ctx context.Context) (int, int, error) {

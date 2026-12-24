@@ -109,6 +109,14 @@ func SessionEnd(ctx context.Context, opts Options, projectOverride string, stdin
 		}
 	}
 
+	if opts.Sync.PushHandoff != nil {
+		pushCtx, cancel := context.WithTimeout(ctx, opts.Sync.Timeout)
+		if pErr := opts.Sync.PushHandoff(pushCtx, id.RepoID); pErr != nil {
+			fmt.Fprintf(opts.Stderr, "zarah hook: handoff push skipped: %v\n", pErr)
+		}
+		cancel()
+	}
+
 	if opts.Sync.DrainSpool != nil {
 		drainCtx, cancel := context.WithTimeout(ctx, opts.Sync.Timeout)
 		synced, pending, dErr := opts.Sync.DrainSpool(drainCtx)

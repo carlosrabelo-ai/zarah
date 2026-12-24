@@ -158,4 +158,58 @@ func TestSyncCommandFlowAndExitCodes(t *testing.T) {
 			t.Fatalf("unexpected sync report: %+v", rep)
 		}
 	})
+
+	t.Run("sync --global and index refresh after pull", func(t *testing.T) {
+		gDataDir := t.TempDir()
+		globalStateMD := "---\nschema_version: 1\nrepo_id: _global\nupdated_at: \"2026-12-24T12:00:00Z\"\nrevision: 1\ntoken_estimate: 40\ntoken_budget: 500\ncounts:\n  decisions: 1\n  wip: 0\n  next: 0\n  dead_ends: 0\n---\n\n## Active Decisions\n\n- [2026-12-24T12:00:00Z] [DECISION] (id:0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f) Pulled global preference pineapple\n\n## Current State & Next Steps\n\n_None._\n\n## Dead Ends / Do Not Retry\n\n_None._\n"
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/_global/events"):
+				_ = json.NewEncoder(w).Encode(syncclient.PullEventsResponse{RepoID: "_global", Events: []spool.SpoolEvent{}})
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/_global/state"):
+				w.Header().Set("ETag", `"rev-1-global"`)
+				_ = json.NewEncoder(w).Encode(syncclient.PullStateResult{
+					RepoID:        "_global",
+					Revision:      1,
+					StateMarkdown: globalStateMD,
+				})
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/_global/handoff"):
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		t.Setenv("ZARAH_SERVER_URL", srv.URL)
+		t.Setenv("ZARAH_SYNC_TOKEN", "valid-token")
+
+		var out, errBuf bytes.Buffer
+		if rc := Run([]string{"--data-dir", gDataDir, "sync", "--global", "--repo-id", repoID}, nil, &out, &errBuf, "test"); rc != exitUsage {
+			t.Fatalf("combining --global and --repo-id rc=%d, want 2", rc)
+		}
+
+		out.Reset()
+		errBuf.Reset()
+		if rc := Run([]string{"--data-dir", gDataDir, "sync", "--global", "--json"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("sync --global rc=%d stderr=%s", rc, errBuf.String())
+		}
+		var rep syncReport
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+			t.Fatalf("decode global sync report: %v\n%s", err, out.String())
+		}
+		if rep.RepoID != "_global" || !rep.StateUpdated {
+			t.Fatalf("unexpected global sync report: %+v", rep)
+		}
+
+		out.Reset()
+		errBuf.Reset()
+		if rc := Run([]string{"--data-dir", gDataDir, "search", "--global", "pineapple"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("search --global rc=%d stderr=%s", rc, errBuf.String())
+		}
+		if !strings.Contains(out.String(), "pineapple") {
+			t.Fatalf("expected index refreshed after sync --global pull, got:\n%s", out.String())
+		}
+	})
 }

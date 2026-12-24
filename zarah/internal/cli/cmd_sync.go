@@ -90,19 +90,20 @@ func runSpoolStatus(global GlobalOptions, args []string, stdout, stderr io.Write
 
 func runSync(global GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
 	var projectDir, repoIDFlag string
-	var pushOnly, pullOnly, asJSON bool
+	var globalFlag, pushOnly, pullOnly, asJSON bool
 
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
 	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
+	fs.BoolVar(&globalFlag, "global", false, "sync global cross-project state (_global)")
 	fs.BoolVar(&pushOnly, "push-only", false, "only push queued local events and handoff")
 	fs.BoolVar(&pullOnly, "pull-only", false, "only pull remote events, state, and handoff")
 	fs.BoolVar(&asJSON, "json", false, "output sync report as JSON")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah sync [--project <dir>] [--repo-id <id>] [--push-only] [--pull-only] [--json]")
+			fmt.Fprintln(stdout, "Usage: zarah sync [--project <dir>] [--repo-id <id>] [--global] [--push-only] [--pull-only] [--json]")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah sync: %v\n", err)
@@ -133,7 +134,7 @@ func runSync(global GlobalOptions, args []string, stdout, stderr io.Writer, vers
 		return exitUsage
 	}
 
-	repoID, _, code, err := resolveRepoScope(projectDir, repoIDFlag, false, cfg.DataDir)
+	repoID, _, code, err := resolveRepoScope(projectDir, repoIDFlag, globalFlag, cfg.DataDir)
 	if err != nil {
 		var invErr *projectid.InvalidZarahIDError
 		if errors.As(err, &invErr) {
@@ -187,6 +188,11 @@ func runSync(global GlobalOptions, args []string, stdout, stderr io.Writer, vers
 			if err := applyPulledState(cfg.DataDir, repoID, store, res); err != nil {
 				fmt.Fprintf(stderr, "zarah sync: apply pulled state: %v\n", err)
 				return exitRuntime
+			}
+			if idx != nil {
+				if uErr := idx.UpsertStateFile(ctx, repoID); uErr != nil {
+					fmt.Fprintf(stderr, "zarah sync: warning: update index state: %v\n", uErr)
+				}
 			}
 			report.StateUpdated = true
 		}

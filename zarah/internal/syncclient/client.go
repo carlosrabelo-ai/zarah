@@ -16,6 +16,7 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/spool"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
 const (
@@ -212,8 +213,12 @@ func (c *Client) PullState(ctx context.Context, repoID, etag string) (PullStateR
 	if err := json.Unmarshal(body, &out); err != nil {
 		return PullStateResult{}, fmt.Errorf("decode state response: %w", err)
 	}
-	if _, err := memory.ParseState([]byte(out.StateMarkdown)); err != nil {
+	doc, err := memory.ParseState([]byte(out.StateMarkdown))
+	if err != nil {
 		return PullStateResult{}, fmt.Errorf("validate pulled state.md: %w", err)
+	}
+	if doc.Frontmatter.RepoID != repoID || (out.RepoID != "" && out.RepoID != repoID) {
+		return PullStateResult{}, fmt.Errorf("pulled state repo_id mismatch: got frontmatter=%q body=%q, want %q", doc.Frontmatter.RepoID, out.RepoID, repoID)
 	}
 	out.ETag = resp.Header.Get("ETag")
 	return out, nil
@@ -290,6 +295,9 @@ func (c *Client) PullHandoff(ctx context.Context, repoID string) (handoff.Handof
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return handoff.HandoffDoc{}, false, fmt.Errorf("decode handoff response: %w", err)
 	}
+	if doc.RepoID != repoID {
+		return handoff.HandoffDoc{}, false, fmt.Errorf("pulled handoff repo_id mismatch: got %q, want %q", doc.RepoID, repoID)
+	}
 	return doc, true, nil
 }
 
@@ -342,8 +350,10 @@ func (c *Client) DrainSpool(ctx context.Context, q *spool.Queue) (DrainStats, er
 			end = len(entries)
 		}
 		chunk := make([]spool.SpoolEvent, 0, end-i)
+		sent := make(map[string]struct{}, end-i)
 		for _, e := range entries[i:end] {
 			chunk = append(chunk, e.Event)
+			sent[e.Event.EventID] = struct{}{}
 		}
 
 		resp, err := c.PushBatch(ctx, chunk)
@@ -352,6 +362,15 @@ func (c *Client) DrainSpool(ctx context.Context, q *spool.Queue) (DrainStats, er
 				stats.Pending = st.Pending
 			}
 			return stats, err
+		}
+
+		for _, res := range resp.Results {
+			if _, ok := sent[res.EventID]; !ok {
+				return stats, fmt.Errorf("push response contains unexpected event_id %q", res.EventID)
+			}
+			if _, pErr := uuidv7.Parse(res.EventID); pErr != nil {
+				return stats, fmt.Errorf("push response contains invalid event_id %q: %w", res.EventID, pErr)
+			}
 		}
 
 		var ackIDs []string
