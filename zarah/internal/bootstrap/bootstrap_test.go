@@ -1,11 +1,16 @@
 package bootstrap
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 )
 
 func writeFixtureFile(t *testing.T, dir, rel, content string) {
@@ -199,4 +204,86 @@ func TestExtractGitLogAndNoGitFallback(t *testing.T) {
 			t.Fatalf("maxCommits=0 returned events=%+v err=%v", zero, err)
 		}
 	})
+}
+
+func makeSampleRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	runGitCmd(t, dir, "init")
+	runGitCmd(t, dir, "remote", "add", "origin", "https://github.com/example/sample-repo.git")
+	writeFixtureFile(t, dir, "go.mod", "module github.com/example/sample-repo\n\ngo 1.24\n")
+	writeFixtureFile(t, dir, "README.md", "# Sample Repo\n\nDeterministic sample repository for bootstrap tests.\n")
+	runGitCmd(t, dir, "add", "go.mod", "README.md")
+	runGitCmd(t, dir, "commit", "-m", "feat: add go.mod and readme")
+	return dir
+}
+
+func TestBootstrapIdempotentOnRerun(t *testing.T) {
+	repoDir := makeSampleRepo(t)
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	defer idx.Close()
+
+	fixedNow := func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC) }
+	opts := Options{
+		ProjectDir: repoDir,
+		DataDir:    dataDir,
+		MachineID:  "test-box",
+		MaxCommits: DefaultMaxCommits,
+		Now:        fixedNow,
+	}
+
+	first, err := Run(context.Background(), opts, store, idx)
+	if err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	if first.Proposed != 3 || first.Appended != 3 || first.Deduplicated != 0 {
+		t.Fatalf("first report = %+v, want proposed=3 appended=3 dedup=0", first)
+	}
+	if first.TokenEstimate <= 0 || first.TokenEstimate > 1500 {
+		t.Fatalf("unexpected token estimate: %d", first.TokenEstimate)
+	}
+
+	second, err := Run(context.Background(), opts, store, idx)
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if second.Proposed != 3 || second.Appended != 0 || second.Deduplicated != 3 {
+		t.Fatalf("second report = %+v, want proposed=3 appended=0 dedup=3", second)
+	}
+
+	hits, err := idx.Search(context.Background(), index.SearchRequest{Query: "sample-repo", RepoID: first.RepoID, Limit: 10})
+	if err != nil {
+		t.Fatalf("idx.Search: %v", err)
+	}
+	if len(hits) == 0 {
+		t.Fatal("expected FTS5 search hit after bootstrap")
+	}
+}
+
+func TestBootstrapDryRunWritesNothing(t *testing.T) {
+	repoDir := makeSampleRepo(t)
+	dataDir := t.TempDir()
+
+	report, err := Run(context.Background(), Options{
+		ProjectDir: repoDir,
+		DataDir:    dataDir,
+		MachineID:  "test-box",
+		MaxCommits: DefaultMaxCommits,
+		DryRun:     true,
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("dry-run Run: %v", err)
+	}
+	if !report.DryRun || report.Proposed != 3 || report.Appended != 0 {
+		t.Fatalf("unexpected dry-run report: %+v", report)
+	}
+	projectDir := filepath.Join(dataDir, "projects", report.RepoID)
+	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
+		t.Fatalf("dry-run must not create %s (err=%v)", projectDir, err)
+	}
 }
