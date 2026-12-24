@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -319,5 +321,29 @@ func TestSearchPageRendersFTSHits(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid type got %d, want 400", rec.Code)
+	}
+}
+
+func TestDashboardHidesEmptyLockOnlyDirectory(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, _ := newTestWebHandler(t, now)
+
+	ghostDir := store.ProjectDir("ghost-000000000001")
+	if err := os.MkdirAll(ghostDir, 0o755); err != nil {
+		t.Fatalf("mkdir ghost: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ghostDir, ".lock"), nil, 0o644); err != nil {
+		t.Fatalf("write .lock: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dashboard got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "ghost-000000000001") {
+		t.Fatalf("dashboard must ignore empty .lock-only directory:\n%s", rec.Body.String())
 	}
 }

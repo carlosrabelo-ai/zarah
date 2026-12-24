@@ -186,13 +186,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) countProjects() int {
-	entries, err := os.ReadDir(filepath.Join(s.dataDir, "projects"))
+	base := filepath.Join(s.dataDir, "projects")
+	entries, err := os.ReadDir(base)
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, e := range entries {
-		if e.IsDir() && projectid.IsValidRepoID(e.Name()) {
+		if !e.IsDir() || !projectid.IsValidRepoID(e.Name()) {
+			continue
+		}
+		dir := filepath.Join(base, e.Name())
+		_, stateErr := os.Stat(filepath.Join(dir, "state.md"))
+		_, handoffErr := os.Stat(filepath.Join(dir, "handoff.md"))
+		if stateErr == nil || handoffErr == nil {
 			n++
 		}
 	}

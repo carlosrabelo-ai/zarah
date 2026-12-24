@@ -459,9 +459,13 @@ func loadUnlocked(store *memory.Store, repoID string) (HandoffDoc, bool, error) 
 }
 
 // Load reads handoff.md non-destructively under an advisory lock.
+// Returns (zero, false, nil) without creating directories when handoff.md is absent.
 func Load(store *memory.Store, repoID string) (HandoffDoc, bool, error) {
 	if !projectid.IsValidRepoID(repoID) {
 		return HandoffDoc{}, false, fmt.Errorf("invalid repo_id %q", repoID)
+	}
+	if _, err := os.Stat(Path(store, repoID)); errors.Is(err, os.ErrNotExist) {
+		return HandoffDoc{}, false, nil
 	}
 	var doc HandoffDoc
 	var ok bool
@@ -474,9 +478,13 @@ func Load(store *memory.Store, repoID string) (HandoffDoc, bool, error) {
 }
 
 // Consume atomically marks an unconsumed, unexpired handoff as consumed and returns it.
+// Returns (zero, false, nil) without creating directories when handoff.md is absent.
 func Consume(store *memory.Store, repoID string, now time.Time) (HandoffDoc, bool, error) {
 	if !projectid.IsValidRepoID(repoID) {
 		return HandoffDoc{}, false, fmt.Errorf("invalid repo_id %q", repoID)
+	}
+	if _, err := os.Stat(Path(store, repoID)); errors.Is(err, os.ErrNotExist) {
+		return HandoffDoc{}, false, nil
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -505,10 +513,13 @@ func Consume(store *memory.Store, repoID string, now time.Time) (HandoffDoc, boo
 	return doc, consumed, err
 }
 
-// Clear removes projects/<repo-id>/handoff.md if present.
+// Clear removes projects/<repo-id>/handoff.md if present without creating directories.
 func Clear(store *memory.Store, repoID string) error {
 	if !projectid.IsValidRepoID(repoID) {
 		return fmt.Errorf("invalid repo_id %q", repoID)
+	}
+	if _, err := os.Stat(Path(store, repoID)); errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	return store.WithLock(repoID, func() error {
 		err := os.Remove(Path(store, repoID))

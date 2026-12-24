@@ -171,12 +171,17 @@ func (c *console) handleDashboard(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			repoID := e.Name()
+			active := c.activeHandoff(repoID) != nil
+			doc, ok, lErr := c.store.LoadState(repoID)
+			if (lErr != nil || !ok) && !active {
+				continue
+			}
 			ps := projectSummary{
 				RepoID:           repoID,
 				IsGlobal:         repoID == projectid.GlobalRepoID,
-				HasActiveHandoff: c.activeHandoff(repoID) != nil,
+				HasActiveHandoff: active,
 			}
-			if doc, ok, lErr := c.store.LoadState(repoID); lErr == nil && ok {
+			if lErr == nil && ok {
 				ps.Revision = doc.Frontmatter.Revision
 				ps.TokenEstimate = doc.Frontmatter.TokenEstimate
 				ps.TokenBudget = doc.Frontmatter.TokenBudget

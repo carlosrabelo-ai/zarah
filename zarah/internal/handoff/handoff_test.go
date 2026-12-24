@@ -288,3 +288,23 @@ func TestHookSessionEndToSessionStartHandoff(t *testing.T) {
 		t.Fatalf("second SessionStart must not re-inject consumed handoff:\n%s", start2.AdditionalContext)
 	}
 }
+
+func TestLoadConsumeClearMissingRepoCreatesNoDirectory(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	repoID := "missing-000000000001"
+	projDir := store.ProjectDir(repoID)
+
+	if _, ok, err := Load(store, repoID); err != nil || ok {
+		t.Fatalf("Load missing: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := Consume(store, repoID, time.Now().UTC()); err != nil || ok {
+		t.Fatalf("Consume missing: ok=%v err=%v", ok, err)
+	}
+	if err := Clear(store, repoID); err != nil {
+		t.Fatalf("Clear missing: err=%v", err)
+	}
+	if _, err := os.Stat(projDir); !os.IsNotExist(err) {
+		t.Fatalf("read-only handoff calls must not create %s (err=%v)", projDir, err)
+	}
+}
