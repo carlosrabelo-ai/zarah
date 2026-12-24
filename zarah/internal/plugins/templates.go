@@ -19,6 +19,7 @@ Use zarah MCP tools to maintain concise, file-first project memory across sessio
   - ` + "`NEXT`" + `: Concrete next step for the upcoming session.
   - ` + "`DEAD_END`" + `: Approach that failed and should not be retried.
   - Include concise ` + "`tags`" + ` (up to 8 lowercase identifiers) and use ` + "`supersedes`" + ` (UUIDv7) when replacing an active item.
+- ` + "`memory_handoff`" + `: Write, read, or clear the bounded single-slot ` + "`handoff.md`" + ` snapshot (` + "`action`" + `: ` + "`write`" + `, ` + "`read`" + `, or ` + "`clear`" + `) when switching between coding agents.
 
 ## Cross-Project Scope (` + "`_global`" + `)
 
@@ -51,6 +52,7 @@ description: Use zarah MCP tools to load compacted project memory, search past d
   - ` + "`tags`" + `: optional lowercase tags (max 8)
   - ` + "`supersedes`" + `: optional UUIDv7 when updating an active item
   - ` + "`global: true`" + `: only for cross-project developer preferences stored under ` + "`_global`" + `
+- Call ` + "`memory_handoff`" + ` (` + "`action: \"write\" | \"read\" | \"clear\"`" + `) when pausing or switching agents to pass a bounded ` + "`handoff.md`" + ` snapshot.
 
 ## 3. Privacy Boundary
 

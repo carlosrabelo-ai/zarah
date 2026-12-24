@@ -23,9 +23,6 @@ func TestTemplatesContentAndInvariants(t *testing.T) {
 	if strings.HasPrefix(plain, "---") {
 		t.Fatalf("RenderPlainRule must not start with YAML frontmatter:\n%s", plain)
 	}
-	if strings.Contains(plain, "memory_handoff") {
-		t.Fatalf("RenderPlainRule must not include memory_handoff yet")
-	}
 	for _, needle := range required {
 		if !strings.Contains(plain, needle) {
 			t.Fatalf("RenderPlainRule missing %q", needle)
@@ -35,9 +32,6 @@ func TestTemplatesContentAndInvariants(t *testing.T) {
 	skill := RenderSkillMarkdown()
 	if !strings.HasPrefix(skill, "---\nname: zarah-memory\ndescription:") {
 		t.Fatalf("RenderSkillMarkdown missing expected YAML frontmatter:\n%s", skill)
-	}
-	if strings.Contains(skill, "memory_handoff") {
-		t.Fatalf("RenderSkillMarkdown must not include memory_handoff yet")
 	}
 	for _, needle := range required {
 		if !strings.Contains(skill, needle) {
@@ -64,5 +58,17 @@ func TestTemplatesContentAndInvariants(t *testing.T) {
 	tomlEscaped := RenderCodexTOMLBlock(`/opt/"zarah"\bin`)
 	if !strings.Contains(tomlEscaped, `command = "/opt/\"zarah\"\\bin"`) {
 		t.Fatalf("RenderCodexTOMLBlock escaping unexpected: %q", tomlEscaped)
+	}
+}
+
+func TestPluginTemplatesIncludeMemoryHandoff(t *testing.T) {
+	for name, body := range map[string]string{
+		"plainRule": RenderPlainRule(),
+		"skill":     RenderSkillMarkdown(),
+		"cursorMDC": RenderCursorMDC(),
+	} {
+		if !strings.Contains(body, "memory_handoff") {
+			t.Errorf("%s template missing memory_handoff", name)
+		}
 	}
 }
