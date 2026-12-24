@@ -1,0 +1,73 @@
+package mcp
+
+import "encoding/json"
+
+var schemaGetState = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "project_path": {
+      "type": "string",
+      "description": "Absolute or relative path inside the target repository. Defaults to server working directory."
+    },
+    "repo_id": {
+      "type": "string",
+      "description": "Explicit repository ID overriding project_path resolution."
+    },
+    "include_global": {
+      "type": "boolean",
+      "default": true,
+      "description": "When true, includes projects/_global/state.md if present."
+    }
+  }
+}`)
+
+var schemaAppend = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "content"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["DECISION", "WIP", "NEXT", "DEAD_END"]
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string" }
+    },
+    "supersedes": {
+      "type": "string",
+      "description": "Optional UUIDv7 of an active item replaced by this event."
+    },
+    "project_path": { "type": "string" },
+    "repo_id": { "type": "string" },
+    "global": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, appends to reserved _global cross-project developer profile."
+    }
+  }
+}`)
+
+var schemaSearch = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["query"],
+  "properties": {
+    "query": { "type": "string", "minLength": 1 },
+    "project_path": { "type": "string" },
+    "repo_id": { "type": "string" },
+    "all_projects": { "type": "boolean", "default": false },
+    "types": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["DECISION", "WIP", "NEXT", "DEAD_END"] }
+    },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+  }
+}`)
