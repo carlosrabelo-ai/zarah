@@ -1,6 +1,6 @@
 # 011 — Offline spool and sync client
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `004, 006, 007, 010`
 
 ## Goal
@@ -259,7 +259,7 @@ zarah spool status [--json]
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 011.1 Implement strict `SpoolEvent` codec and validation — add `zarah/internal/spool/event.go` and validation tests rejecting unknown fields, bad hashes, and > 4,096-byte payloads; verify tests pass.
+- [x] 011.1 Implement strict `SpoolEvent` codec and validation — add `zarah/internal/spool/event.go` and validation tests rejecting unknown fields, bad hashes, and > 4,096-byte payloads; verify tests pass.
 - [ ] 011.2 Implement atomic offline spool queue — add `zarah/internal/spool/spool.go` (`Enqueue`, `List`, `Ack`, `Reject`, `Status`, corrupt quarantine) and `spool_test.go`; verify `go test -v ./zarah/internal/spool/...` passes.
 - [ ] 011.3 Implement HTTP/REST sync client — add `zarah/internal/syncclient/client.go` (`PushBatch`, `PullState`, `PullEvents`, `PullHandoff`, `PushHandoff`, `DrainSpool`, URL validation) and `httptest.Server` tests in `client_test.go`; verify tests pass.
 - [ ] 011.4 Wire spool enqueue and hook sync callbacks — connect `spool.Queue` to `zarah append`, `mcp.Options.OnAppend`, and `hooks.SyncHooks` when `sync.enabled` is true; verify echo-loop prevention in integration test.
