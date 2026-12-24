@@ -1,6 +1,6 @@
 # 014 — Documentation
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013`
 - Kind: documentation
 
@@ -75,4 +75,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 014.1 Expand `README.md` — upgrade the bootstrap stub into the full canonical English README covering Highlights, Installation, Usage (including `_global`, `bootstrap`, `handoff`, `serve --web`, and `plugin`), Configuration, Project Layout (`zarah/`), Development, and License; verify all referenced Make targets exist in `Makefile`.
 - [x] 014.2 Sync `README-PT.md` — translate the expanded README into Brazilian Portuguese with exact heading parity; verify `diff <(grep "^[#]" README.md) <(grep "^[#]" README-PT.md)` is empty.
 - [x] 014.3 Write bilingual architecture guide — create `docs/architecture.md` and `docs/architecture-PT.md` covering data flow, `_global`, `handoff.md`, `bootstrap`, Web console, compaction/dedup, conflict resolution, privacy boundary, and remote/VPN server deployment; verify empty heading diff.
-- [ ] 014.4 Write bilingual MCP, hooks, and plugins guide — create `docs/mcp-and-hooks.md` and `docs/mcp-and-hooks-PT.md` documenting `zarah plugin`, `memory_handoff`, and manual setup for Antigravity, Claude Code, Codex, Gemini CLI, and Cursor; verify empty heading diff and relative links.
+- [x] 014.4 Write bilingual MCP, hooks, and plugins guide — create `docs/mcp-and-hooks.md` and `docs/mcp-and-hooks-PT.md` documenting `zarah plugin`, `memory_handoff`, and manual setup for Antigravity, Claude Code, Codex, Gemini CLI, and Cursor; verify empty heading diff and relative links.
