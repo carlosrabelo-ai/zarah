@@ -13,6 +13,7 @@ const (
 	exitOK      = 0
 	exitRuntime = 1
 	exitUsage   = 2
+	exitAuth    = 3
 )
 
 // GlobalOptions holds flags accepted before the subcommand name.
@@ -127,6 +128,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runHandoff(opts, rest[1:], stdout, stderr)
 	case "spool":
 		return runSpool(opts, rest[1:], stdout, stderr)
+	case "sync":
+		return runSync(opts, rest[1:], stdout, stderr, version)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage

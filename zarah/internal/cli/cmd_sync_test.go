@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/spool"
+	"github.com/carlosrabelo/zarah/zarah/internal/syncclient"
 	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
@@ -77,4 +80,82 @@ func TestSpoolStatusCommand(t *testing.T) {
 	if rc := Run([]string{"--data-dir", dataDir, "spool", "unknown"}, nil, &out, &errBuf, "test"); rc != exitUsage {
 		t.Fatalf("unknown subcommand rc=%d, want 2", rc)
 	}
+}
+
+func TestSyncCommandFlowAndExitCodes(t *testing.T) {
+	dataDir := t.TempDir()
+	repoID := "demo-000000000001"
+
+	t.Run("invalid flags and bad server_url exit 2", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		if rc := Run([]string{"--data-dir", dataDir, "sync", "--push-only", "--pull-only"}, nil, &out, &errBuf, "test"); rc != exitUsage {
+			t.Fatalf("push+pull rc=%d, want 2", rc)
+		}
+		t.Setenv("ZARAH_SERVER_URL", "ftp://bad-scheme")
+		if rc := Run([]string{"--data-dir", dataDir, "sync", "--repo-id", repoID}, nil, &out, &errBuf, "test"); rc != exitUsage {
+			t.Fatalf("bad server_url rc=%d, want 2", rc)
+		}
+	})
+
+	t.Run("401 exits 3", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		defer srv.Close()
+		t.Setenv("ZARAH_SERVER_URL", srv.URL)
+		t.Setenv("ZARAH_SYNC_TOKEN", "wrong")
+
+		var out, errBuf bytes.Buffer
+		if rc := Run([]string{"--data-dir", dataDir, "sync", "--repo-id", repoID}, nil, &out, &errBuf, "test"); rc != exitAuth {
+			t.Fatalf("401 rc=%d, want 3 (stderr=%s)", rc, errBuf.String())
+		}
+	})
+
+	t.Run("offline append then sync clears spool", func(t *testing.T) {
+		t.Setenv("ZARAH_SYNC_ENABLED", "true")
+		t.Setenv("ZARAH_SERVER_URL", "http://127.0.0.1:1")
+		var out, errBuf bytes.Buffer
+		if rc := Run([]string{"--data-dir", dataDir, "append", "--repo-id", repoID, "--type", "DECISION", "Offline note"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("append rc=%d stderr=%s", rc, errBuf.String())
+		}
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/events":
+				var req struct {
+					Events []spool.SpoolEvent `json:"events"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				results := make([]syncclient.EventResult, 0, len(req.Events))
+				for _, ev := range req.Events {
+					results = append(results, syncclient.EventResult{EventID: ev.EventID, Status: "applied"})
+				}
+				_ = json.NewEncoder(w).Encode(syncclient.PushResponse{Results: results})
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events"):
+				_ = json.NewEncoder(w).Encode(syncclient.PullEventsResponse{RepoID: repoID, Events: []spool.SpoolEvent{}})
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/state"):
+				w.WriteHeader(http.StatusNotFound)
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/handoff"):
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		t.Setenv("ZARAH_SERVER_URL", srv.URL)
+		t.Setenv("ZARAH_SYNC_TOKEN", "valid-token")
+		out.Reset()
+		errBuf.Reset()
+		if rc := Run([]string{"--data-dir", dataDir, "sync", "--repo-id", repoID, "--json"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("sync rc=%d stderr=%s", rc, errBuf.String())
+		}
+		var rep syncReport
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+			t.Fatalf("decode sync report: %v\n%s", err, out.String())
+		}
+		if rep.Applied != 1 || rep.Pending != 0 {
+			t.Fatalf("unexpected sync report: %+v", rep)
+		}
+	})
 }

@@ -1,6 +1,6 @@
 # 011 — Offline spool and sync client
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 006, 007, 010`
 
 ## Goal
@@ -264,4 +264,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 011.3 Implement HTTP/REST sync client — add `zarah/internal/syncclient/client.go` (`PushBatch`, `PullState`, `PullEvents`, `PullHandoff`, `PushHandoff`, `DrainSpool`, URL validation) and `httptest.Server` tests in `client_test.go`; verify tests pass.
 - [x] 011.4 Wire spool enqueue and hook sync callbacks — connect `spool.Queue` to `zarah append`, `mcp.Options.OnAppend`, and `hooks.SyncHooks` when `sync.enabled` is true; verify echo-loop prevention in integration test.
 - [x] 011.5 Add `zarah spool status` CLI command — register `spool status` (with `--json`) in `zarah/internal/cli/` with CLI tests; verify pending/corrupt/rejected reporting.
-- [ ] 011.6 Add `zarah sync` CLI command — register `sync` (with `--project`, `--repo-id`, `--push-only`, `--pull-only`, `--json`) in `zarah/internal/cli/` with CLI tests; verify offline append → status → sync checkpoint passes.
+- [x] 011.6 Add `zarah sync` CLI command — register `sync` (with `--project`, `--repo-id`, `--push-only`, `--pull-only`, `--json`) in `zarah/internal/cli/` with CLI tests; verify offline append → status → sync checkpoint passes.
