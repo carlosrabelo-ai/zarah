@@ -1,0 +1,52 @@
+# Spec index
+
+zarah (Go single-binary persistent memory system for coding agents with file-first Markdown + Git storage, derived SQLite FTS5 indexing, deterministic zero-LLM compaction/deduplication, local MCP stdio server, lifecycle hooks, and HTTP/REST client-server sync) is defined by the specs in this directory. There is no checklist beside them.
+
+Specs start as `draft`. Refine the text until it is stable. No source or test is added while a spec is `draft`.
+
+When implementation opens, follow numeric order. One spec is `implementing` at a time. Inside it, implement the first unchecked task and stop. The next task starts only when work on it is opened. Prefer one git commit per task.
+
+Task boxes live in the spec file, not here.
+
+| Status | Meaning |
+| --- | --- |
+| `draft` | Text is in the tree and still being refined. Do not implement. |
+| `specified` | Text is accepted. Still do not implement until it moves to `implementing`. |
+| `implementing` | The one open spec. Its first unchecked task is the only work in progress. |
+| `done` | Every task in that file is checked and its tests pass. |
+
+## Order
+
+`000` → `001` → `002` → `003` → `004` → `005` → `006` → `007` → `008` → `009` → `010` → `011` → `012` → `013` → `014`.
+
+Gates:
+
+- `001` establishes the Go module layout, canonical `.gitignore`, bootstrap `README.md` / `README-PT.md` stubs, `LICENSE`, configuration loader, and runnable `zarah` CLI before feature specs.
+- `002` provides the root `Makefile`, executable `.make/*.sh` automation scripts, `.deb` packaging targets, and `make quality` gate (formatting, vetting, and tests) before feature specs (`003`..).
+- `003` through `005` deliver the usable local core (path-agnostic project identity + `_global` + UUIDv7, file-first Markdown store with deduplication and 1,500/500-token compaction, and derived pure-Go SQLite FTS5 index).
+- `006` through `008` unlock **immediate daily dogfooding inside coding agents** (MCP stdio server, session lifecycle hooks, and non-destructive `zarah plugin` installers for Antigravity, Claude Code, Gemini CLI, Codex CLI, and Cursor) before Phase 2 sync work begins.
+- `009` and `010` add local productivity capabilities (`zarah bootstrap` for existing repos and local cross-agent `handoff.md` with `memory_handoff` and hook integration).
+- `011` and `012` implement Phase 2 multi-machine synchronization (offline UUIDv7 spool and HTTP/REST client, followed by the central HTTP/REST sync daemon with concurrent per-repo reconciliation, handoff sync, and debounced Git auto-commits, usable locally or over any VPN).
+- `013` adds the optional embedded read-only Web console (`zarah serve --web`).
+- Feature and surface specs (`003`..`013`) complete before public documentation ids.
+- Documentation spec `014` (`- Kind: documentation`) is the last numbered id; full bilingual README depth and `docs/` guides wait until all code and tests exist. The bootstrap `README*` stubs and `LICENSE` are already present from `001`.
+
+## Specs
+
+| Id | Status | Depends on | Spec |
+| --- | --- | --- | --- |
+| 000 | `done` | none | [Constitution](000-constitution.md) |
+| 001 | `implementing` | 000 | [Foundation](001-foundation.md) |
+| 002 | `draft` | 001 | [Test infrastructure](002-test-infrastructure.md) |
+| 003 | `draft` | 001, 002 | [Project identity and UUIDv7](003-project-identity-and-uuidv7.md) |
+| 004 | `draft` | 003 | [Markdown store and compaction](004-markdown-store-and-compaction.md) |
+| 005 | `draft` | 004 | [SQLite FTS5 search index](005-sqlite-fts5-search-index.md) |
+| 006 | `draft` | 004, 005 | [MCP stdio server](006-mcp-stdio-server.md) |
+| 007 | `draft` | 004, 005 | [Lifecycle hooks](007-lifecycle-hooks.md) |
+| 008 | `draft` | 006, 007 | [Agent plugins](008-agent-plugins.md) |
+| 009 | `draft` | 003, 004, 005 | [Repository bootstrap](009-repo-bootstrap.md) |
+| 010 | `draft` | 004, 006, 007, 008 | [Cross-agent handoff](010-cross-agent-handoff.md) |
+| 011 | `draft` | 004, 006, 007, 010 | [Offline spool and sync client](011-offline-spool-and-sync-client.md) |
+| 012 | `draft` | 004, 005, 010, 011 | [Sync server](012-sync-server.md) |
+| 013 | `draft` | 004, 005, 010, 012 | [Web console](013-web-console.md) |
+| 014 | `draft` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013 | [Documentation](014-documentation.md) |
