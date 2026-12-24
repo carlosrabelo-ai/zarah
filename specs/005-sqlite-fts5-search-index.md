@@ -204,7 +204,7 @@ Check a box only in the change that implements that task. One change implements 
 
 - [x] 005.1 Add `modernc.org/sqlite` dependency and schema — update `go.mod`/`go.sum`, add `zarah/internal/index/schema.go` with DDL and PRAGMAs; verify `CGO_ENABLED=0 go build ./zarah/...` compiles.
 - [x] 005.2 Implement FTS5 query sanitizer — add `zarah/internal/index/query.go` and `query_test.go` preventing syntax errors on hostile punctuation and keywords; verify `go test -v ./zarah/internal/index/...` passes.
-- [ ] 005.3 Implement index open, corrupt recovery, and rebuild — add `zarah/internal/index/index.go` (`Open`, `RebuildAll`, `SyncIncremental`, `UpsertEvent`, `HasEvent`) and recovery/rebuild tests; verify tests pass.
+- [x] 005.3 Implement index open, corrupt recovery, and rebuild — add `zarah/internal/index/index.go` (`Open`, `RebuildAll`, `SyncIncremental`, `UpsertEvent`, `HasEvent`) and recovery/rebuild tests; verify tests pass.
 - [ ] 005.4 Implement BM25 search — add `zarah/internal/index/search.go` and ranking/filter tests in `index_test.go`; verify `go test -v ./zarah/internal/index/...` passes.
 - [ ] 005.5 Wire `zarah reindex` and append index upsert — register `zarah reindex` in `zarah/internal/cli/` and wire best-effort `UpsertEvent` into `zarah append` (auto-rebuilding if missing); verify delete-and-rebuild test passes.
 - [ ] 005.6 Wire `zarah search` CLI command — register `zarah search` with `--project`, `--repo-id`, `--all`, `--type`, `--limit`, and `--json` in `zarah/internal/cli/` with CLI tests; verify end-to-end search checkpoint passes.
