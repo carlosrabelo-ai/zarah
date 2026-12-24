@@ -1,6 +1,6 @@
 # 008 — Agent plugins
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `006, 007`
 
 ## Goal
@@ -248,4 +248,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 008.3 Implement Antigravity and Gemini CLI bundle installers — add `zarah/internal/plugins/antigravity.go` and `gemini.go` with isolated install/uninstall/export and tests (verifying `config.json` is untouched); verify tests pass.
 - [x] 008.4 Implement Claude Code, Codex CLI, and Cursor installers — add `zarah/internal/plugins/claude.go`, `codex.go`, and `cursor.go` with non-destructive merge/backup/uninstall and idempotency tests in `plugins_test.go`; verify `go test -v ./zarah/internal/plugins/...` passes.
 - [x] 008.5 Implement `list`, `install`, `uninstall`, and `export` orchestration — add `zarah/internal/plugins/manager.go` supporting detection, `all`, `--force-all`, and `--dry-run` with tests; verify tests pass.
-- [ ] 008.6 Wire `zarah plugin` CLI commands — register `zarah plugin list|install|uninstall|export` in `zarah/internal/cli/` with CLI tests; verify checkpoint command in temp `HOME` passes.
+- [x] 008.6 Wire `zarah plugin` CLI commands — register `zarah plugin list|install|uninstall|export` in `zarah/internal/cli/` with CLI tests; verify checkpoint command in temp `HOME` passes.

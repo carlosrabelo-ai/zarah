@@ -43,7 +43,7 @@ Gates:
 | 005 | `done` | 004 | [SQLite FTS5 search index](005-sqlite-fts5-search-index.md) |
 | 006 | `done` | 004, 005 | [MCP stdio server](006-mcp-stdio-server.md) |
 | 007 | `done` | 004, 005 | [Lifecycle hooks](007-lifecycle-hooks.md) |
-| 008 | `implementing` | 006, 007 | [Agent plugins](008-agent-plugins.md) |
+| 008 | `done` | 006, 007 | [Agent plugins](008-agent-plugins.md) |
 | 009 | `draft` | 003, 004, 005 | [Repository bootstrap](009-repo-bootstrap.md) |
 | 010 | `draft` | 004, 006, 007, 008 | [Cross-agent handoff](010-cross-agent-handoff.md) |
 | 011 | `draft` | 004, 006, 007, 010 | [Offline spool and sync client](011-offline-spool-and-sync-client.md) |
