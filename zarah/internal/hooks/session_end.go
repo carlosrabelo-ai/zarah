@@ -74,6 +74,11 @@ func SessionEnd(ctx context.Context, opts Options, projectOverride string, stdin
 				fmt.Fprintf(opts.Stderr, "zarah hook: index upsert skipped: %v\n", upErr)
 			}
 		}
+		if opts.Sync.OnAppend != nil {
+			if eqErr := opts.Sync.OnAppend(res.Event, id.RemoteURL); eqErr != nil {
+				fmt.Fprintf(opts.Stderr, "zarah hook: spool enqueue skipped: %v\n", eqErr)
+			}
+		}
 	}
 
 	if report, _, cErr := opts.Store.CompactProject(id.RepoID, now); cErr != nil {

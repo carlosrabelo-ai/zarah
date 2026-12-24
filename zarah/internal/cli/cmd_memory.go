@@ -259,6 +259,11 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 
 	if !res.Deduplicated {
 		syncIndexAfterAppend(cfg.DataDir, res.Event, res.LogPath, stderr)
+		if cfg.Sync.Enabled {
+			if err := enqueueSpoolEvent(cfg.DataDir, res.Event, remoteURL); err != nil {
+				fmt.Fprintf(stderr, "zarah append: warning: enqueue spool: %v\n", err)
+			}
+		}
 	}
 
 	if asJSON {

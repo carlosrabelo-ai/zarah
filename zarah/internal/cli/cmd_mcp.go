@@ -54,6 +54,7 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 		DefaultProject: projectDir,
 		MachineID:      cfg.MachineID,
 		Store:          store,
+		OnAppend:       makeSpoolOnAppend(cfg),
 		Stderr:         stderr,
 	})
 	handoff.RegisterMCPTool(srv, handoff.MCPOptions{

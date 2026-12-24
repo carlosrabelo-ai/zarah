@@ -19,6 +19,7 @@ const DefaultSyncTimeout = 1500 * time.Millisecond
 
 // SyncHooks supplies optional remote sync callbacks (wired in the sync client).
 type SyncHooks struct {
+	OnAppend   func(ev memory.Event, remoteURL string) error
 	PullState  func(ctx context.Context, repoID string) error
 	DrainSpool func(ctx context.Context) (synced int, pending int, err error)
 	Timeout    time.Duration
