@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -125,4 +126,77 @@ func TestExtractReadmeSkipsBadgesAndSecrets(t *testing.T) {
 	if strings.Contains(agents.Content, "token=") {
 		t.Errorf("agents content %q leaked secret heading", agents.Content)
 	}
+}
+
+func runGitCmd(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmdArgs := append([]string{"-C", dir}, args...)
+	cmd := exec.Command("git", cmdArgs...)
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Tester",
+		"GIT_AUTHOR_EMAIL=tester@example.com",
+		"GIT_COMMITTER_NAME=Tester",
+		"GIT_COMMITTER_EMAIL=tester@example.com",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+	}
+}
+
+func TestExtractGitLogAndNoGitFallback(t *testing.T) {
+	t.Run("non-git directory skipped", func(t *testing.T) {
+		dir := t.TempDir()
+		events, err := extractGitLog(dir, 10)
+		if err != nil || len(events) != 0 {
+			t.Fatalf("got events=%+v err=%v, want empty", events, err)
+		}
+	})
+
+	t.Run("empty git repo skipped", func(t *testing.T) {
+		dir := t.TempDir()
+		runGitCmd(t, dir, "init")
+		events, err := extractGitLog(dir, 10)
+		if err != nil || len(events) != 0 {
+			t.Fatalf("got events=%+v err=%v, want empty", events, err)
+		}
+	})
+
+	t.Run("commits with tag and secret filtering", func(t *testing.T) {
+		dir := t.TempDir()
+		runGitCmd(t, dir, "init")
+		writeFixtureFile(t, dir, "a.txt", "1\n")
+		runGitCmd(t, dir, "add", "a.txt")
+		runGitCmd(t, dir, "commit", "-m", "feat: initial layout")
+		runGitCmd(t, dir, "tag", "v0.1.0")
+		writeFixtureFile(t, dir, "b.txt", "2\n")
+		runGitCmd(t, dir, "add", "b.txt")
+		runGitCmd(t, dir, "commit", "-m", "chore: leaked sk-secret123456")
+
+		events, err := extractGitLog(dir, 10)
+		if err != nil {
+			t.Fatalf("extractGitLog: %v", err)
+		}
+		if len(events) != 1 {
+			t.Fatalf("got %d events, want 1", len(events))
+		}
+		ev := events[0]
+		if ev.Source != "git-log" || strings.Join(ev.Tags, ",") != "bootstrap,git" {
+			t.Fatalf("unexpected git event metadata: %+v", ev)
+		}
+		if len(ev.Content) > maxGitLogBytes {
+			t.Fatalf("git content length %d exceeds %d", len(ev.Content), maxGitLogBytes)
+		}
+		if !strings.Contains(ev.Content, "v0.1.0") || !strings.Contains(ev.Content, "feat: initial layout") {
+			t.Errorf("git content %q missing expected tag or commit", ev.Content)
+		}
+		if strings.Contains(ev.Content, "sk-secret123456") {
+			t.Errorf("git content %q leaked secret commit subject", ev.Content)
+		}
+
+		zero, err := extractGitLog(dir, 0)
+		if err != nil || len(zero) != 0 {
+			t.Fatalf("maxCommits=0 returned events=%+v err=%v", zero, err)
+		}
+	})
 }
