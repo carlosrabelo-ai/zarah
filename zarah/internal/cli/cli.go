@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	exitOK    = 0
-	exitUsage = 2
+	exitOK      = 0
+	exitRuntime = 1
+	exitUsage   = 2
 )
 
 // GlobalOptions holds flags accepted before the subcommand name.
@@ -104,6 +105,8 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer, version string) i
 	case "version":
 		fmt.Fprintf(stdout, "zarah %s\n", version)
 		return exitOK
+	case "id":
+		return runID(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
