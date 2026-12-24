@@ -25,6 +25,11 @@ func (s *Store) LogDir(repoID string) string {
 	return filepath.Join(s.ProjectDir(repoID), "log")
 }
 
+// LogPathForTime returns the UTC daily log path for repoID at timestamp ts.
+func (s *Store) LogPathForTime(repoID string, ts time.Time) string {
+	return s.logPathForTime(repoID, ts)
+}
+
 func (s *Store) logPathForTime(repoID string, ts time.Time) string {
 	return filepath.Join(s.LogDir(repoID), ts.UTC().Format("2006-01-02")+".md")
 }
