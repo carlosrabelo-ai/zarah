@@ -17,7 +17,7 @@ Task boxes live in the spec file, not here.
 
 ## Order
 
-`000` → `001` → `002` → `003` → `004` → `005` → `006` → `007` → `008` → `009` → `010` → `011` → `012` → `013` → `014`.
+`000` → `001` → `002` → `003` → `004` → `005` → `006` → `007` → `008` → `009` → `010` → `011` → `012` → `013` → `014` → `015`.
 
 Gates:
 
@@ -29,7 +29,8 @@ Gates:
 - `011` and `012` implement Phase 2 multi-machine synchronization (offline UUIDv7 spool and HTTP/REST client, followed by the central HTTP/REST sync daemon with concurrent per-repo reconciliation, handoff sync, and debounced Git auto-commits, usable locally or over any VPN).
 - `013` adds the optional embedded read-only Web console (`zarah serve --web`).
 - Feature and surface specs (`003`..`013`) complete before public documentation ids.
-- Documentation spec `014` (`- Kind: documentation`) is the last numbered id; full bilingual README depth and `docs/` guides wait until all code and tests exist. The bootstrap `README*` stubs and `LICENSE` are already present from `001`.
+- Documentation spec `014` (`- Kind: documentation`) is the last numbered id of the initial release; full bilingual README depth and `docs/` guides wait until all code and tests exist. The bootstrap `README*` stubs and `LICENSE` are already present from `001`.
+- Post-release hardening spec `015` resolves security, concurrency, data-integrity, performance, packaging, and hygiene findings, raises `index` and `spool` coverage to ≥ 80%, aligns specs `000`–`014` with post-`014` commits, fixes broken doc snippets, and adds the bilingual user guide (`docs/user-guide*.md`).
 
 ## Specs
 
@@ -50,3 +51,4 @@ Gates:
 | 012 | `done` | 004, 005, 010, 011 | [Sync server](012-sync-server.md) |
 | 013 | `done` | 004, 005, 010, 012 | [Web console](013-web-console.md) |
 | 014 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013 | [Documentation](014-documentation.md) |
+| 015 | `implementing` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014 | [Hardening, post-release alignment, and user guide](015-hardening-and-user-guide.md) |

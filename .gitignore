@@ -18,8 +18,8 @@ credentials.json
 # ============================================================================
 
 # Directories
-target/
-dist/
+/target/
+/dist/
 
 # Files
 /zarah
