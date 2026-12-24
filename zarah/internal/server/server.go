@@ -109,6 +109,10 @@ func NewServer(opts Options) (*Server, error) {
 	s.mux.HandleFunc("GET /v1/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("POST /v1/events", s.requireAuth(s.handlePostEvents))
 	s.mux.HandleFunc("GET /v1/projects/{repoID}/state", s.requireAuth(s.handleGetState))
+	s.mux.HandleFunc("GET /v1/projects/{repoID}/events", s.requireAuth(s.handleGetEvents))
+	s.mux.HandleFunc("GET /v1/projects/{repoID}/handoff", s.requireAuth(s.handleGetHandoff))
+	s.mux.HandleFunc("PUT /v1/projects/{repoID}/handoff", s.requireAuth(s.handlePutHandoff))
+	s.mux.HandleFunc("POST /v1/search", s.requireAuth(s.handlePostSearch))
 	return s, nil
 }
 

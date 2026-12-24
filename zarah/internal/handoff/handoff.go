@@ -437,6 +437,12 @@ func Capture(store *memory.Store, opts CaptureOptions) (HandoffDoc, error) {
 	return doc, nil
 }
 
+// LoadUnlocked reads handoff.md without acquiring an advisory lock.
+// Callers must already hold store.WithLock(repoID, ...).
+func LoadUnlocked(store *memory.Store, repoID string) (HandoffDoc, bool, error) {
+	return loadUnlocked(store, repoID)
+}
+
 func loadUnlocked(store *memory.Store, repoID string) (HandoffDoc, bool, error) {
 	data, err := os.ReadFile(Path(store, repoID))
 	if err != nil {
