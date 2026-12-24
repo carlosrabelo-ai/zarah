@@ -40,6 +40,7 @@ type Options struct {
 	Index         *index.Index
 	Sync          SyncHooks
 	Handoff       HandoffHooks
+	AgentHint     string
 	Stderr        io.Writer
 	Now           func() time.Time
 }

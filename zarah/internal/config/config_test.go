@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -262,6 +263,79 @@ func TestValidateBoundaries(t *testing.T) {
 				}
 				return
 			}
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestExpandHomePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"~", home},
+		{"~/sub/dir", filepath.Join(home, "sub", "dir")},
+		{"/abs/path", "/abs/path"},
+		{"rel/path", "rel/path"},
+		{"~other/x", "~other/x"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.in, func(t *testing.T) {
+			got, err := ExpandHomePath(tc.in)
+			if err != nil {
+				t.Fatalf("ExpandHomePath(%q) error: %v", tc.in, err)
+			}
+			if got != tc.want {
+				t.Fatalf("ExpandHomePath(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+
+	clearZarahEnv(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("data_dir: ~/.local/share/zarah\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load YAML with ~ failed: %v", err)
+	}
+	wantYAML := filepath.Join(home, ".local", "share", "zarah")
+	if cfg.DataDir != wantYAML {
+		t.Fatalf("YAML DataDir = %q, want %q", cfg.DataDir, wantYAML)
+	}
+
+	t.Setenv("ZARAH_DATA_DIR", "~/custom")
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load env with ~ failed: %v", err)
+	}
+	wantEnv := filepath.Join(home, "custom")
+	if cfg.DataDir != wantEnv {
+		t.Fatalf("env DataDir = %q, want %q", cfg.DataDir, wantEnv)
+	}
+}
+
+func TestValidateRejectsNaNAndEmptyDataDir(t *testing.T) {
+	cases := []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr string
+	}{
+		{"nan dedup threshold", func(c *Config) { c.DedupThreshold = math.NaN() }, "invalid dedup_threshold NaN: must be in (0, 1]"},
+		{"empty data dir", func(c *Config) { c.DataDir = "" }, "data_dir cannot be empty"},
+		{"whitespace data dir", func(c *Config) { c.DataDir = "   " }, "data_dir cannot be empty"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Default()
+			tc.mutate(&cfg)
+			err := cfg.Validate()
 			if err == nil || err.Error() != tc.wantErr {
 				t.Fatalf("err = %v, want %q", err, tc.wantErr)
 			}

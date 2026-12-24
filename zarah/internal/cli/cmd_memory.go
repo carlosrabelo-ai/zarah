@@ -215,10 +215,14 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 	var content string
 	if fs.NArg() == 1 && fs.Arg(0) == "-" {
 		if stdin != nil {
-			b, err := io.ReadAll(stdin)
+			b, err := io.ReadAll(io.LimitReader(stdin, int64(memory.MaxEventContentBytes)+1))
 			if err != nil {
 				fmt.Fprintf(stderr, "zarah append: read stdin: %v\n", err)
 				return exitRuntime
+			}
+			if len(b) > memory.MaxEventContentBytes {
+				fmt.Fprintf(stderr, "zarah append: stdin content exceeds maximum length of %d bytes\n", memory.MaxEventContentBytes)
+				return exitUsage
 			}
 			content = string(b)
 		}

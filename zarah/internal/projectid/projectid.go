@@ -76,6 +76,9 @@ func readZarahIDFile(rootDir string) (Identity, bool, error) {
 		return Identity{}, false, fmt.Errorf("read %s: %w", idPath, err)
 	}
 	firstLine := strings.TrimSpace(strings.Split(string(data), "\n")[0])
+	if firstLine == GlobalRepoID {
+		return Identity{}, false, &InvalidZarahIDError{Path: idPath, Content: firstLine}
+	}
 	slug, hash, ok := splitRepoID(firstLine)
 	if !ok {
 		return Identity{}, false, &InvalidZarahIDError{Path: idPath, Content: firstLine}

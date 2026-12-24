@@ -106,7 +106,11 @@ func runHandoffWrite(global GlobalOptions, args []string, stdout, stderr io.Writ
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah handoff write: %v\n", err)
-		return exitUsage
+		var valErr *handoff.ValidationError
+		if errors.As(err, &valErr) {
+			return exitUsage
+		}
+		return exitRuntime
 	}
 
 	if asJSON {

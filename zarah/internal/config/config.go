@@ -152,10 +152,30 @@ func Load(explicitPath string) (Config, error) {
 	if err := applyEnvOverrides(&cfg); err != nil {
 		return Config{}, err
 	}
+	expandedDataDir, err := ExpandHomePath(cfg.DataDir)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.DataDir = expandedDataDir
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// ExpandHomePath expands an exact "~" or "~/" prefix using os.UserHomeDir.
+func ExpandHomePath(raw string) (string, error) {
+	if raw != "~" && !strings.HasPrefix(raw, "~/") {
+		return raw, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	if raw == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, raw[2:]), nil
 }
 
 func applyEnvOverrides(cfg *Config) error {
@@ -200,13 +220,16 @@ func applyEnvOverrides(cfg *Config) error {
 }
 
 func (c Config) Validate() error {
+	if strings.TrimSpace(c.DataDir) == "" {
+		return errors.New("data_dir cannot be empty")
+	}
 	if c.TokenBudget < 100 || c.TokenBudget > 32000 {
 		return fmt.Errorf("invalid token_budget %d: must be between 100 and 32000", c.TokenBudget)
 	}
 	if c.GlobalTokenBudget < 100 || c.GlobalTokenBudget > 8000 {
 		return fmt.Errorf("invalid global_token_budget %d: must be between 100 and 8000", c.GlobalTokenBudget)
 	}
-	if c.DedupThreshold <= 0 || c.DedupThreshold > 1 {
+	if !(c.DedupThreshold > 0 && c.DedupThreshold <= 1) {
 		return fmt.Errorf("invalid dedup_threshold %v: must be in (0, 1]", c.DedupThreshold)
 	}
 	if c.WIPTTLDays < 1 {

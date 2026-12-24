@@ -25,6 +25,17 @@ func validateHookFormat(raw string) (string, error) {
 	}
 }
 
+func hookAgentHint(format string) string {
+	switch format {
+	case "claude":
+		return "claude"
+	case "antigravity":
+		return "antigravity"
+	default:
+		return ""
+	}
+}
+
 func loadHookConfig(global GlobalOptions, stderr io.Writer) (config.Config, error) {
 	cfg, err := loadConfig(global)
 	if err == nil {
@@ -36,7 +47,11 @@ func loadHookConfig(global GlobalOptions, stderr io.Writer) (config.Config, erro
 	fmt.Fprintf(stderr, "zarah hook: config warning (using defaults): %v\n", err)
 	cfg = config.Default()
 	if global.DataDir != "" {
-		cfg.DataDir = global.DataDir
+		expanded, expErr := config.ExpandHomePath(global.DataDir)
+		if expErr != nil {
+			return config.Config{}, expErr
+		}
+		cfg.DataDir = expanded
 	}
 	return cfg, nil
 }
@@ -47,7 +62,7 @@ func printHookUsage(w io.Writer) {
 	fmt.Fprintln(w, "  zarah hook session-end [--project <dir>] [--format <text|json|claude|antigravity>]")
 }
 
-func runHook(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runHook(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	if len(args) == 0 {
 		printHookUsage(stderr)
 		return exitUsage
@@ -57,16 +72,16 @@ func runHook(global GlobalOptions, args []string, stdin io.Reader, stdout, stder
 		printHookUsage(stdout)
 		return exitOK
 	case "session-start":
-		return runHookSessionStart(global, args[1:], stdin, stdout, stderr)
+		return runHookSessionStart(global, args[1:], stdin, stdout, stderr, version)
 	case "session-end":
-		return runHookSessionEnd(global, args[1:], stdin, stdout, stderr)
+		return runHookSessionEnd(global, args[1:], stdin, stdout, stderr, version)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown hook %q (expected session-start or session-end)\n", args[0])
 		return exitUsage
 	}
 }
 
-func runHookSessionStart(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runHookSessionStart(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	var projectDir, formatRaw string
 	var noGlobal bool
 
@@ -107,8 +122,9 @@ func runHookSessionStart(global GlobalOptions, args []string, stdin io.Reader, s
 		MachineID:     cfg.MachineID,
 		IncludeGlobal: cfg.IncludeGlobal && !noGlobal,
 		Store:         store,
-		Sync:          makeHookSyncCallbacks(cfg, store, "dev", stderr),
+		Sync:          makeHookSyncCallbacks(cfg, store, version, stderr),
 		Handoff:       handoff.NewHookCallbacks(cfg.DataDir, store, nil),
+		AgentHint:     hookAgentHint(format),
 		Stderr:        stderr,
 	}, projectDir, stdin)
 	if err != nil {
@@ -127,7 +143,7 @@ func runHookSessionStart(global GlobalOptions, args []string, stdin io.Reader, s
 	return exitOK
 }
 
-func runHookSessionEnd(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runHookSessionEnd(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	var projectDir, formatRaw string
 
 	fs := flag.NewFlagSet("hook session-end", flag.ContinueOnError)
@@ -165,8 +181,9 @@ func runHookSessionEnd(global GlobalOptions, args []string, stdin io.Reader, std
 		DataDir:   cfg.DataDir,
 		MachineID: cfg.MachineID,
 		Store:     store,
-		Sync:      makeHookSyncCallbacks(cfg, store, "dev", stderr),
+		Sync:      makeHookSyncCallbacks(cfg, store, version, stderr),
 		Handoff:   handoff.NewHookCallbacks(cfg.DataDir, store, nil),
+		AgentHint: hookAgentHint(format),
 		Stderr:    stderr,
 	}, projectDir, stdin)
 	if err != nil {

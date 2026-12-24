@@ -298,23 +298,36 @@ func WriteAtomic(store *memory.Store, doc HandoffDoc) error {
 	return atomicfile.Write(Path(store, doc.RepoID), rendered, 0o644)
 }
 
+// ValidationError reports invalid handoff input or capture options.
+type ValidationError struct {
+	Msg string
+}
+
+func (e *ValidationError) Error() string {
+	return e.Msg
+}
+
+func validationErrf(format string, args ...any) error {
+	return &ValidationError{Msg: fmt.Sprintf(format, args...)}
+}
+
 func validateCaptureOptions(opts *CaptureOptions) error {
 	if !projectid.IsValidRepoID(opts.RepoID) {
-		return fmt.Errorf("invalid repo_id %q", opts.RepoID)
+		return validationErrf("invalid repo_id %q", opts.RepoID)
 	}
 	if opts.TTLHours == 0 {
 		opts.TTLHours = DefaultTTLHrs
 	}
 	if opts.TTLHours < MinTTLHrs || opts.TTLHours > MaxTTLHrs {
-		return fmt.Errorf("invalid ttl_hours %d: must be between %d and %d", opts.TTLHours, MinTTLHrs, MaxTTLHrs)
+		return validationErrf("invalid ttl_hours %d: must be between %d and %d", opts.TTLHours, MinTTLHrs, MaxTTLHrs)
 	}
 	opts.Summary = strings.TrimSpace(opts.Summary)
 	opts.NextStep = strings.TrimSpace(opts.NextStep)
 	if len(opts.Summary) > MaxFieldBytes {
-		return fmt.Errorf("summary exceeds maximum length of %d bytes", MaxFieldBytes)
+		return validationErrf("summary exceeds maximum length of %d bytes", MaxFieldBytes)
 	}
 	if len(opts.NextStep) > MaxFieldBytes {
-		return fmt.Errorf("next_step exceeds maximum length of %d bytes", MaxFieldBytes)
+		return validationErrf("next_step exceeds maximum length of %d bytes", MaxFieldBytes)
 	}
 	opts.FromAgent = strings.TrimSpace(opts.FromAgent)
 	if opts.FromAgent == "" {

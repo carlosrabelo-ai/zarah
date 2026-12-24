@@ -3,6 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -111,6 +115,68 @@ func TestHookCommandErrors(t *testing.T) {
 			}
 			if tc.wantErr != "" && !strings.Contains(errBuf.String(), tc.wantErr) {
 				t.Fatalf("stderr = %q, want substring %q", errBuf.String(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestHookPropagatesVersionAndAgentHint(t *testing.T) {
+	var gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	dataDir := t.TempDir()
+	projDir := t.TempDir()
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfgYAML := "data_dir: " + dataDir + "\nsync:\n  enabled: true\n  server_url: " + srv.URL + "\n  token: " + strings.Repeat("t", 32) + "\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	rc := Run([]string{"--config", cfgPath, "hook", "session-start", "--project", projDir, "--format", "json"}, strings.NewReader(`{}`), &out, &errBuf, "1.2.3")
+	if rc != 0 {
+		t.Fatalf("session-start rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if gotUA != "zarah/1.2.3" {
+		t.Fatalf("User-Agent = %q, want %q", gotUA, "zarah/1.2.3")
+	}
+
+	for _, tc := range []struct {
+		format    string
+		wantAgent string
+	}{
+		{"claude", "claude"},
+		{"antigravity", "antigravity"},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			pDir := t.TempDir()
+			dDir := t.TempDir()
+			out.Reset()
+			errBuf.Reset()
+			payload := `{"cwd":"` + pDir + `","events":[{"type":"NEXT","content":"Check handoff agent hint"}]}`
+			if rc := Run([]string{"--data-dir", dDir, "hook", "session-end", "--format", tc.format}, strings.NewReader(payload), &out, &errBuf, "1.2.3"); rc != 0 {
+				t.Fatalf("session-end rc=%d stderr=%s", rc, errBuf.String())
+			}
+			out.Reset()
+			errBuf.Reset()
+			if rc := Run([]string{"--data-dir", dDir, "handoff", "show", "--project", pDir, "--json"}, nil, &out, &errBuf, "1.2.3"); rc != 0 {
+				t.Fatalf("handoff show rc=%d stderr=%s", rc, errBuf.String())
+			}
+			var resp struct {
+				Exists  bool `json:"exists"`
+				Handoff struct {
+					FromAgent string `json:"from_agent"`
+				} `json:"handoff"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+				t.Fatalf("unmarshal handoff show: %v\n%s", err, out.String())
+			}
+			if !resp.Exists || resp.Handoff.FromAgent != tc.wantAgent {
+				t.Fatalf("got exists=%v from_agent=%q, want %q", resp.Exists, resp.Handoff.FromAgent, tc.wantAgent)
 			}
 		})
 	}

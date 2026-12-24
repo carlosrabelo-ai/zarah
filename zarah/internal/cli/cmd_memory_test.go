@@ -154,6 +154,7 @@ func TestStateAndAppendValidationErrors(t *testing.T) {
 		{name: "state invalid repo id", args: []string{"--data-dir", dataDir, "state", "--repo-id", "../bad"}},
 		{name: "combine global and repo id", args: []string{"--data-dir", dataDir, "state", "--global", "--repo-id", "demo-000000000001"}},
 		{name: "append combine global and repo id", args: []string{"--data-dir", dataDir, "append", "--global", "--repo-id", "demo-000000000001", "--type", "DECISION", "hello"}},
+		{name: "oversized stdin", args: []string{"--data-dir", dataDir, "append", "--repo-id", "demo-000000000001", "--type", "DECISION", "-"}, stdin: strings.Repeat("a", memory.MaxEventContentBytes+1)},
 	}
 
 	for _, tc := range cases {
@@ -162,6 +163,9 @@ func TestStateAndAppendValidationErrors(t *testing.T) {
 			rc := Run(tc.args, strings.NewReader(tc.stdin), &out, &errBuf, "dev")
 			if rc != 2 {
 				t.Fatalf("code = %d, want 2 (out=%q err=%q)", rc, out.String(), errBuf.String())
+			}
+			if tc.name == "oversized stdin" && !strings.Contains(errBuf.String(), "exceeds maximum length") {
+				t.Fatalf("expected size limit message, got %q", errBuf.String())
 			}
 		})
 	}

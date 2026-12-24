@@ -77,7 +77,21 @@ func TestHandoffCommandsAndConsumeOnce(t *testing.T) {
 	if rc := Run([]string{"--data-dir", dataDir, "handoff", "write", "--repo-id", "bad", "--ttl-hours", "0"}, nil, &out, &errBuf, "test"); rc != exitUsage {
 		t.Fatalf("invalid write rc=%d, want 2", rc)
 	}
+	if rc := Run([]string{"--data-dir", dataDir, "handoff", "write", "--repo-id", repoID, "--ttl-hours", "999"}, nil, &out, &errBuf, "test"); rc != exitUsage {
+		t.Fatalf("invalid ttl rc=%d, want 2", rc)
+	}
 	if rc := Run([]string{"--data-dir", dataDir, "handoff", "unknown"}, nil, &out, &errBuf, "test"); rc != exitUsage {
 		t.Fatalf("unknown subcommand rc=%d, want 2", rc)
+	}
+
+	// Runtime/IO errors during handoff.Capture exit 1.
+	badDataDir := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(badDataDir, []byte("file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", badDataDir, "handoff", "write", "--repo-id", repoID, "--summary", "x"}, nil, &out, &errBuf, "test"); rc != exitRuntime {
+		t.Fatalf("io write rc=%d, want %d (stderr=%s)", rc, exitRuntime, errBuf.String())
 	}
 }

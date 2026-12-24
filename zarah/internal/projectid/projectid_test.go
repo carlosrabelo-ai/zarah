@@ -258,3 +258,19 @@ func TestLocalRegistryConcurrentSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestZarahIDRejectsGlobal(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "global-hijack")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".zarah-id"), []byte("_global\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Resolve(repo, t.TempDir())
+	var invErr *InvalidZarahIDError
+	if !errors.As(err, &invErr) {
+		t.Fatalf("expected InvalidZarahIDError for _global in .zarah-id, got %v", err)
+	}
+}

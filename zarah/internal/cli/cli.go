@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
 )
@@ -28,7 +29,14 @@ func loadConfig(opts GlobalOptions) (config.Config, error) {
 		return config.Config{}, err
 	}
 	if opts.DataDir != "" {
-		cfg.DataDir = opts.DataDir
+		expanded, err := config.ExpandHomePath(opts.DataDir)
+		if err != nil {
+			return config.Config{}, err
+		}
+		if strings.TrimSpace(expanded) == "" {
+			return config.Config{}, errors.New("data_dir cannot be empty")
+		}
+		cfg.DataDir = expanded
 	}
 	return cfg, nil
 }
@@ -119,7 +127,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 	case "mcp":
 		return runMCP(opts, rest[1:], stdin, stdout, stderr, version)
 	case "hook":
-		return runHook(opts, rest[1:], stdin, stdout, stderr)
+		return runHook(opts, rest[1:], stdin, stdout, stderr, version)
 	case "plugin":
 		return runPlugin(opts, rest[1:], stdout, stderr, version)
 	case "bootstrap":

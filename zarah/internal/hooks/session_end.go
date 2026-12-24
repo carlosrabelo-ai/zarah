@@ -104,7 +104,7 @@ func SessionEnd(ctx context.Context, opts Options, projectOverride string, stdin
 	}
 
 	if opts.Handoff.CaptureHandoff != nil {
-		if hErr := opts.Handoff.CaptureHandoff(ctx, id.RepoID, id.RootDir, ""); hErr != nil {
+		if hErr := opts.Handoff.CaptureHandoff(ctx, id.RepoID, id.RootDir, opts.AgentHint); hErr != nil {
 			fmt.Fprintf(opts.Stderr, "zarah hook: handoff capture skipped: %v\n", hErr)
 		}
 	}
