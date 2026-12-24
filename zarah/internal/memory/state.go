@@ -2,8 +2,6 @@ package memory
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"sort"
@@ -42,28 +40,6 @@ func collapseSingleLine(text string) string {
 		inSpace = false
 	}
 	return b.String()
-}
-
-func isASCIIPunct(r rune) bool {
-	return r < 128 && unicode.IsPunct(r)
-}
-
-// Canonicalize lowercases text, collapses Unicode whitespace to single ASCII spaces,
-// and trims leading/trailing ASCII punctuation and whitespace.
-func Canonicalize(text string) string {
-	collapsed := collapseSingleLine(strings.ToLower(text))
-	return strings.TrimFunc(collapsed, func(r rune) bool {
-		return unicode.IsSpace(r) || isASCIIPunct(r)
-	})
-}
-
-// ComputeContentHash returns lowercase hex SHA-256 of "<type>\x00<canonical content>".
-func ComputeContentHash(eventType EventType, text string) string {
-	h := sha256.New()
-	h.Write([]byte(eventType))
-	h.Write([]byte{0})
-	h.Write([]byte(Canonicalize(text)))
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 func stateTagForType(t EventType) string {
