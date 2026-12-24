@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/hooks"
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 )
@@ -236,5 +237,54 @@ func TestMCPMemoryHandoffTool(t *testing.T) {
 	var toolRes mcp.ToolCallResult
 	if err := json.Unmarshal(errResp.Result, &toolRes); err != nil || !toolRes.IsError {
 		t.Fatalf("expected isError=true on unknown field: %s", lines[6])
+	}
+}
+
+func TestHookSessionEndToSessionStartHandoff(t *testing.T) {
+	repoDir := t.TempDir()
+	dataDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoDir, ".zarah-id"), []byte("demo-000000000001\n"), 0o644); err != nil {
+		t.Fatalf("write .zarah-id: %v", err)
+	}
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	now := time.Date(2026, 12, 24, 14, 0, 0, 0, time.UTC)
+	opts := hooks.Options{
+		DataDir:   dataDir,
+		MachineID: "dev-box",
+		Store:     store,
+		Handoff:   NewHookCallbacks(dataDir, store, func() time.Time { return now }),
+		Now:       func() time.Time { return now },
+	}
+
+	// Empty session-end with no WIP/NEXT and no dirty files skips handoff creation.
+	if _, err := hooks.SessionEnd(context.Background(), opts, repoDir, strings.NewReader(`{}`)); err != nil {
+		t.Fatalf("empty SessionEnd: %v", err)
+	}
+	if _, ok, err := Load(store, "demo-000000000001"); err != nil || ok {
+		t.Fatalf("expected no handoff for clean empty session, got ok=%v err=%v", ok, err)
+	}
+
+	// SessionEnd flushing WIP + NEXT creates handoff.
+	endPayload := `{"events":[{"type":"WIP","content":"Refactoring cookie signing"},{"type":"NEXT","content":"Fix TestCookieExpiry"}]}`
+	if _, err := hooks.SessionEnd(context.Background(), opts, repoDir, strings.NewReader(endPayload)); err != nil {
+		t.Fatalf("SessionEnd: %v", err)
+	}
+
+	// First SessionStart (codex) consumes handoff once.
+	start1, err := hooks.SessionStart(context.Background(), opts, repoDir, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("first SessionStart: %v", err)
+	}
+	if !strings.Contains(start1.AdditionalContext, "<!-- zarah:handoff ") || !strings.Contains(start1.AdditionalContext, "Refactoring cookie signing") {
+		t.Fatalf("first SessionStart missing handoff block:\n%s", start1.AdditionalContext)
+	}
+
+	// Second SessionStart omits already-consumed handoff.
+	start2, err := hooks.SessionStart(context.Background(), opts, repoDir, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("second SessionStart: %v", err)
+	}
+	if strings.Contains(start2.AdditionalContext, "<!-- zarah:handoff ") {
+		t.Fatalf("second SessionStart must not re-inject consumed handoff:\n%s", start2.AdditionalContext)
 	}
 }

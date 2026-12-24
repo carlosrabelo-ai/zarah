@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
+	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/hooks"
 )
 
@@ -101,15 +102,17 @@ func runHookSessionStart(global GlobalOptions, args []string, stdin io.Reader, s
 		return exitUsage
 	}
 
+	store := newStoreFromConfig(cfg)
 	out, err := hooks.SessionStart(context.Background(), hooks.Options{
 		DataDir:       cfg.DataDir,
 		MachineID:     cfg.MachineID,
 		IncludeGlobal: cfg.IncludeGlobal && !noGlobal,
-		Store:         newStoreFromConfig(cfg),
+		Store:         store,
 		Sync: hooks.SyncHooks{
 			Timeout: time.Duration(cfg.Sync.TimeoutMS) * time.Millisecond,
 		},
-		Stderr: stderr,
+		Handoff: handoff.NewHookCallbacks(cfg.DataDir, store, nil),
+		Stderr:  stderr,
 	}, projectDir, stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah hook session-start: %v\n", err)
@@ -160,14 +163,16 @@ func runHookSessionEnd(global GlobalOptions, args []string, stdin io.Reader, std
 		return exitUsage
 	}
 
+	store := newStoreFromConfig(cfg)
 	out, err := hooks.SessionEnd(context.Background(), hooks.Options{
 		DataDir:   cfg.DataDir,
 		MachineID: cfg.MachineID,
-		Store:     newStoreFromConfig(cfg),
+		Store:     store,
 		Sync: hooks.SyncHooks{
 			Timeout: time.Duration(cfg.Sync.TimeoutMS) * time.Millisecond,
 		},
-		Stderr: stderr,
+		Handoff: handoff.NewHookCallbacks(cfg.DataDir, store, nil),
+		Stderr:  stderr,
 	}, projectDir, stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah hook session-end: %v\n", err)
