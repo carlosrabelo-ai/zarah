@@ -29,6 +29,16 @@ func NewStore(dataDir string, cfg CompactionConfig, dedupThreshold float64) *Sto
 	}
 }
 
+// CompactionConfig returns the store's normalized compaction configuration.
+func (s *Store) CompactionConfig() CompactionConfig {
+	return s.cfg
+}
+
+// DedupThreshold returns the store's configured Jaccard deduplication threshold.
+func (s *Store) DedupThreshold() float64 {
+	return s.dedupThreshold
+}
+
 func (s *Store) initStateDoc(repoID, remoteURL string) StateDoc {
 	return StateDoc{
 		Frontmatter: StateFrontmatter{
