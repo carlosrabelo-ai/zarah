@@ -32,19 +32,20 @@ func writeGeminiBundle(root, binPath, version string, dryRun bool) ([]FileChange
 	if err != nil {
 		return nil, err
 	}
+	quotedBin := quoteHookBinPath(binPath)
 	hooksBytes, err := encodeJSONObject(map[string]any{
 		"hooks": map[string]any{
 			"SessionStart": []map[string]any{
 				{
 					"type":    "command",
-					"command": binPath + " hook session-start --format claude",
+					"command": quotedBin + " hook session-start --format claude",
 					"timeout": 5,
 				},
 			},
 			"SessionEnd": []map[string]any{
 				{
 					"type":    "command",
-					"command": binPath + " hook session-end --format claude",
+					"command": quotedBin + " hook session-end --format claude",
 					"timeout": 5,
 				},
 			},

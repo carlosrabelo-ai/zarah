@@ -22,13 +22,14 @@ func claudePaths(scope Scope, homeDir, projectDir string) (mcpPath, settingsPath
 }
 
 func claudeHookEntries(binPath string) map[string][]any {
+	quotedBin := quoteHookBinPath(binPath)
 	return map[string][]any{
 		"SessionStart": {
 			map[string]any{
 				"hooks": []map[string]any{
 					{
 						"type":    "command",
-						"command": binPath + " hook session-start --format claude",
+						"command": quotedBin + " hook session-start --format claude",
 						"timeout": 5,
 					},
 				},
@@ -39,7 +40,7 @@ func claudeHookEntries(binPath string) map[string][]any {
 				"hooks": []map[string]any{
 					{
 						"type":    "command",
-						"command": binPath + " hook session-end --format claude",
+						"command": quotedBin + " hook session-end --format claude",
 						"timeout": 5,
 					},
 				},
@@ -113,7 +114,7 @@ func uninstallClaude(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := atomicfile.Write(mcpPath, updated, 0o644); err != nil {
+				if err := atomicfile.WritePreservingMode(mcpPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -132,7 +133,7 @@ func uninstallClaude(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := atomicfile.Write(settingsPath, updated, 0o644); err != nil {
+				if err := atomicfile.WritePreservingMode(settingsPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -202,7 +203,7 @@ func claudeInstalledPaths(scope Scope, homeDir, projectDir string) (bool, []stri
 	if raw, err := readOptionalFile(mcpPath); err == nil && bytes.Contains(raw, []byte(`"zarah"`)) {
 		paths = append(paths, mcpPath)
 	}
-	if raw, err := readOptionalFile(settingsPath); err == nil && bytes.Contains(raw, []byte("zarah hook")) {
+	if raw, err := readOptionalFile(settingsPath); err == nil && containsZarahHook(raw) {
 		paths = append(paths, settingsPath)
 	}
 	if pathExists(filepath.Join(skillDir, "SKILL.md")) {

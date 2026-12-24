@@ -60,7 +60,7 @@ func writeManagedFile(path string, content []byte, dryRun, backup bool) ([]FileC
 	}
 
 	if !dryRun {
-		if err := atomicfile.Write(path, content, 0o644); err != nil {
+		if err := atomicfile.WritePreservingMode(path, content, 0o644); err != nil {
 			return nil, err
 		}
 	}
@@ -133,12 +133,39 @@ func removeJSONMCPServer(existing []byte) ([]byte, bool, error) {
 	return out, true, err
 }
 
+func quoteHookBinPath(binPath string) string {
+	if binPath == "" {
+		return binPath
+	}
+	safe := true
+	for i := 0; i < len(binPath); i++ {
+		c := binPath[i]
+		isAlphaNum := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '_' && c != '.' && c != '/' && c != ':' && c != '-' {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return binPath
+	}
+	return "'" + strings.ReplaceAll(binPath, "'", "'\"'\"'") + "'"
+}
+
+func containsZarahHook(raw []byte) bool {
+	if bytes.Contains(raw, []byte("zarah hook")) {
+		return true
+	}
+	return bytes.Contains(raw, []byte("zarah")) &&
+		(bytes.Contains(raw, []byte("hook session-start")) || bytes.Contains(raw, []byte("hook session-end")))
+}
+
 func isZarahHookEntry(entry any) bool {
 	b, err := json.Marshal(entry)
 	if err != nil {
 		return false
 	}
-	return bytes.Contains(b, []byte("zarah hook"))
+	return containsZarahHook(b)
 }
 
 func mergeJSONHooks(existing []byte, eventEntries map[string][]any, defaults map[string]any) ([]byte, error) {

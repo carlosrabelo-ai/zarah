@@ -553,3 +553,120 @@ func TestInstallAllRespectsDetectionAndForceAll(t *testing.T) {
 		}
 	}
 }
+
+func TestMergePreservesFileMode0600(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	cases := []struct {
+		tool    Tool
+		relPath string
+		initial string
+	}{
+		{ToolClaude, ".claude.json", `{"other":true}` + "\n"},
+		{ToolCodex, filepath.Join(".codex", "config.toml"), "model = \"o3\"\n"},
+		{ToolCursor, filepath.Join(".cursor", "mcp.json"), `{"mcpServers":{}}` + "\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.tool), func(t *testing.T) {
+			target := filepath.Join(home, tc.relPath)
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte(tc.initial), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := InstallOptions{
+				Tool:       tc.tool,
+				Scope:      ScopeUser,
+				HomeDir:    home,
+				ProjectDir: proj,
+				BinPath:    "/usr/bin/zarah",
+				Version:    "1.0.0",
+			}
+			if _, err := Install(opts); err != nil {
+				t.Fatalf("Install(%s): %v", tc.tool, err)
+			}
+			info, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != 0o600 {
+				t.Fatalf("mode after Install = %o, want 0600", got)
+			}
+			if _, err := Uninstall(opts); err != nil {
+				t.Fatalf("Uninstall(%s): %v", tc.tool, err)
+			}
+			info, err = os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != 0o600 {
+				t.Fatalf("mode after Uninstall = %o, want 0600", got)
+			}
+		})
+	}
+}
+
+func TestHookCommandQuotesBinPathWithSpaces(t *testing.T) {
+	bin := "/opt/my tools/zarah"
+	want := "'/opt/my tools/zarah' hook session-start"
+	cases := []struct {
+		tool     Tool
+		hookFile func(home string) string
+	}{
+		{ToolClaude, func(home string) string { return filepath.Join(home, ".claude", "settings.json") }},
+		{ToolAntigravity, func(home string) string {
+			return filepath.Join(home, ".gemini", "config", "plugins", "zarah", "hooks.json")
+		}},
+		{ToolGemini, func(home string) string {
+			return filepath.Join(home, ".gemini", "extensions", "zarah", "hooks", "hooks.json")
+		}},
+		{ToolCursor, func(home string) string { return filepath.Join(home, ".cursor", "hooks.json") }},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.tool), func(t *testing.T) {
+			home := t.TempDir()
+			proj := t.TempDir()
+			opts := InstallOptions{
+				Tool:       tc.tool,
+				Scope:      ScopeUser,
+				HomeDir:    home,
+				ProjectDir: proj,
+				BinPath:    bin,
+				Version:    "1.0.0",
+			}
+			if _, err := Install(opts); err != nil {
+				t.Fatalf("Install(%s): %v", tc.tool, err)
+			}
+			raw, err := os.ReadFile(tc.hookFile(home))
+			if err != nil {
+				t.Fatalf("read hooks file: %v", err)
+			}
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("hook file missing quoted command %q:\n%s", want, string(raw))
+			}
+
+			// Reinstall must be idempotent (no duplicate entries).
+			if _, err := Install(opts); err != nil {
+				t.Fatalf("re-Install(%s): %v", tc.tool, err)
+			}
+			raw2, err := os.ReadFile(tc.hookFile(home))
+			if err != nil {
+				t.Fatalf("re-read hooks file: %v", err)
+			}
+			if strings.Count(string(raw2), want) != 1 {
+				t.Fatalf("expected exactly 1 quoted session-start hook after reinstall:\n%s", string(raw2))
+			}
+
+			// Uninstall must detect and remove quoted hook entries cleanly.
+			if _, err := Uninstall(opts); err != nil {
+				t.Fatalf("Uninstall(%s): %v", tc.tool, err)
+			}
+			if after, err := os.ReadFile(tc.hookFile(home)); err == nil && strings.Contains(string(after), want) {
+				t.Fatalf("Uninstall(%s) left quoted hook behind:\n%s", tc.tool, string(after))
+			}
+		})
+	}
+}

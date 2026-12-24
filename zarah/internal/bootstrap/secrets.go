@@ -13,12 +13,22 @@ import (
 
 const maxReadBytes int64 = 64 * 1024
 
-var awsKeyPattern = regexp.MustCompile(`AKIA[0-9A-Z]{16}`)
+var (
+	awsKeyPattern       = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	skKeyPattern        = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`)
+	slackTokenPattern   = regexp.MustCompile(`\bxox[bpas]-[A-Za-z0-9-]+`)
+	googleAPIKeyPattern = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{20,}`)
+	urlCredPattern      = regexp.MustCompile(`://[^/\s:@]+:[^/\s@]+@`)
+)
 
 var secretSubstrings = []string{
-	"sk-",
 	"ghp_",
 	"gho_",
+	"github_pat_",
+	"ghu_",
+	"ghs_",
+	"ghr_",
+	"glpat-",
 	"-----BEGIN ",
 }
 
@@ -26,6 +36,8 @@ var secretFoldSubstrings = []string{
 	"password=",
 	"token=",
 	"api_key=",
+	"secret=",
+	"authorization: bearer",
 }
 
 // IsSensitiveFile reports whether base name matches a forbidden secret file pattern.
@@ -45,7 +57,11 @@ func IsSensitiveFile(name string) bool {
 
 // ContainsSecret reports whether line matches any forbidden secret prefix or pattern.
 func ContainsSecret(line string) bool {
-	if awsKeyPattern.MatchString(line) {
+	if awsKeyPattern.MatchString(line) ||
+		skKeyPattern.MatchString(line) ||
+		slackTokenPattern.MatchString(line) ||
+		googleAPIKeyPattern.MatchString(line) ||
+		urlCredPattern.MatchString(line) {
 		return true
 	}
 	for _, prefix := range secretSubstrings {
@@ -64,6 +80,14 @@ func ContainsSecret(line string) bool {
 
 func readFileBounded(path string, maxBytes int64) ([]byte, bool, error) {
 	if IsSensitiveFile(path) {
+		return nil, false, nil
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+	} else if IsSensitiveFile(resolved) {
 		return nil, false, nil
 	}
 	if maxBytes <= 0 {

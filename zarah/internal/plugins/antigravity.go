@@ -6,14 +6,6 @@ import (
 	"path/filepath"
 )
 
-type antigravityManifest struct {
-	Name             string   `json:"name"`
-	DisplayName      string   `json:"displayName"`
-	Description      string   `json:"description"`
-	Version          string   `json:"version"`
-	SuggestedPrompts []string `json:"suggestedPrompts"`
-}
-
 func antigravityRoot(scope Scope, homeDir, projectDir string) string {
 	if scope == ScopeWorkspace {
 		return filepath.Join(projectDir, ".agents", "plugins", "zarah")
@@ -50,19 +42,20 @@ func writeAntigravityBundle(root, binPath, version string, dryRun bool) ([]FileC
 	if err != nil {
 		return nil, err
 	}
+	quotedBin := quoteHookBinPath(binPath)
 	hooksBytes, err := encodeJSONObject(map[string]any{
 		"zarah-memory": map[string]any{
 			"SessionStart": []map[string]any{
 				{
 					"type":    "command",
-					"command": binPath + " hook session-start --format antigravity",
+					"command": quotedBin + " hook session-start --format antigravity",
 					"timeout": 5,
 				},
 			},
 			"Stop": []map[string]any{
 				{
 					"type":    "command",
-					"command": binPath + " hook session-end --format antigravity",
+					"command": quotedBin + " hook session-end --format antigravity",
 					"timeout": 5,
 				},
 			},

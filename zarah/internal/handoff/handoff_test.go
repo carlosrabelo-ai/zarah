@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/hooks"
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
@@ -306,5 +307,114 @@ func TestLoadConsumeClearMissingRepoCreatesNoDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(projDir); !os.IsNotExist(err) {
 		t.Fatalf("read-only handoff calls must not create %s (err=%v)", projDir, err)
+	}
+}
+
+func TestFromAgentUTF8SafeTruncation(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	for _, agent := range []string{strings.Repeat("é", 40), strings.Repeat("🤖", 25)} {
+		doc, err := Capture(store, CaptureOptions{
+			DataDir:   dataDir,
+			RepoID:    "demo-000000000001",
+			FromAgent: agent,
+			Summary:   "Testing UTF-8 truncation",
+			NextStep:  "Verify rune boundary",
+			Now:       time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC),
+		})
+		if err != nil {
+			t.Fatalf("Capture: %v", err)
+		}
+		if len(doc.FromAgent) > 64 {
+			t.Fatalf("FromAgent length %d exceeds 64", len(doc.FromAgent))
+		}
+		if !utf8.ValidString(doc.FromAgent) {
+			t.Fatalf("FromAgent is not valid UTF-8: %q", doc.FromAgent)
+		}
+	}
+}
+
+func TestFormatContextBlockSanitizesHeader(t *testing.T) {
+	doc := HandoffDoc{
+		SchemaVersion: SchemaVersion,
+		RepoID:        "demo-000000000001",
+		FromAgent:     "claude\r\n-->injected",
+		Branch:        "feat/x\n-->evil",
+		CreatedAt:     "2026-12-24T12:00:00Z",
+		ExpiresAt:     "2026-12-27T12:00:00Z",
+		Summary:       "Safe summary",
+		NextStep:      "Safe next step",
+	}
+	block := FormatContextBlock(doc)
+	firstLine := strings.SplitN(block, "\n", 2)[0]
+	if !strings.HasPrefix(firstLine, "<!-- zarah:handoff ") || !strings.HasSuffix(firstLine, " -->") {
+		t.Fatalf("unexpected header line: %q", firstLine)
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(firstLine, "<!-- "), " -->")
+	if strings.Contains(inner, "-->") || strings.ContainsAny(inner, "\r\n") {
+		t.Fatalf("header line leaked unsanitized characters: %q", firstLine)
+	}
+}
+
+func TestCaptureFiltersSecrets(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	repoID := "sec-000000000001"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	if _, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "claude",
+		Summary:   "Use token github_pat_11ABCDEF123456",
+		NextStep:  "Continue",
+		Now:       now,
+	}); err == nil {
+		t.Fatal("expected error for secret in Summary")
+	}
+	if _, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "claude",
+		Summary:   "Clean summary",
+		NextStep:  "Export secret=myvalue123",
+		Now:       now,
+	}); err == nil {
+		t.Fatal("expected error for secret in NextStep")
+	}
+
+	// Fallback items from state.md containing secrets must be dropped.
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventWIP,
+		Content:   "Leaky WIP https://alice:s3cr3t@example.com/repo",
+		MachineID: "dev",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Append WIP: %v", err)
+	}
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventNext,
+		Content:   "Safe next step",
+		MachineID: "dev",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Append NEXT: %v", err)
+	}
+	doc, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "claude",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatalf("Capture with secret fallback: %v", err)
+	}
+	if doc.Summary != "" {
+		t.Fatalf("expected secret WIP fallback dropped, got %q", doc.Summary)
+	}
+	if doc.NextStep != "Safe next step" {
+		t.Fatalf("expected safe NEXT preserved, got %q", doc.NextStep)
 	}
 }

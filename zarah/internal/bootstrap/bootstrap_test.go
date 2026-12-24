@@ -176,7 +176,7 @@ func TestExtractGitLogAndNoGitFallback(t *testing.T) {
 		runGitCmd(t, dir, "tag", "v0.1.0")
 		writeFixtureFile(t, dir, "b.txt", "2\n")
 		runGitCmd(t, dir, "add", "b.txt")
-		runGitCmd(t, dir, "commit", "-m", "chore: leaked sk-secret123456")
+		runGitCmd(t, dir, "commit", "-m", "chore: leaked sk-secret1234567890")
 
 		events, err := extractGitLog(dir, 10)
 		if err != nil {
@@ -195,7 +195,7 @@ func TestExtractGitLogAndNoGitFallback(t *testing.T) {
 		if !strings.Contains(ev.Content, "v0.1.0") || !strings.Contains(ev.Content, "feat: initial layout") {
 			t.Errorf("git content %q missing expected tag or commit", ev.Content)
 		}
-		if strings.Contains(ev.Content, "sk-secret123456") {
+		if strings.Contains(ev.Content, "sk-secret1234567890") {
 			t.Errorf("git content %q leaked secret commit subject", ev.Content)
 		}
 
@@ -285,5 +285,51 @@ func TestBootstrapDryRunWritesNothing(t *testing.T) {
 	projectDir := filepath.Join(dataDir, "projects", report.RepoID)
 	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
 		t.Fatalf("dry-run must not create %s (err=%v)", projectDir, err)
+	}
+}
+
+func TestSecretsNoFalsePositiveOnWords(t *testing.T) {
+	for _, word := range []string{"disk-usage", "task-list", "flask-app", "mask-id", "desk-setup"} {
+		if ContainsSecret(word) {
+			t.Errorf("ContainsSecret(%q) = true, want false", word)
+		}
+	}
+}
+
+func TestSecretsDetectsModernTokens(t *testing.T) {
+	samples := []string{
+		"key=sk-1234567890abcdef",
+		"github_pat_11ABCDEF123456",
+		"ghu_1234567890",
+		"ghs_1234567890",
+		"ghr_1234567890",
+		"glpat-abc123456789",
+		"ASIAIOSFODNN7EXAMPLE",
+		"xoxb-1234567890-abcdef",
+		"AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGqe",
+		"secret=myval",
+		"Authorization: Bearer eyJabc",
+		"https://alice:s3cr3t@example.com/repo",
+	}
+	for _, s := range samples {
+		if !ContainsSecret(s) {
+			t.Errorf("ContainsSecret(%q) = false, want true", s)
+		}
+	}
+}
+
+func TestReadFileBoundedBlocksSensitiveSymlink(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	if err := os.WriteFile(envPath, []byte("SECRET=topsecret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "README.md")
+	if err := os.Symlink(envPath, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	data, ok, err := readFileBounded(linkPath, maxReadBytes)
+	if err != nil || ok || len(data) != 0 {
+		t.Fatalf("symlink to .env must be blocked: ok=%v len=%d err=%v", ok, len(data), err)
 	}
 }

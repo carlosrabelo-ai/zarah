@@ -20,16 +20,17 @@ func cursorPaths(scope Scope, homeDir, projectDir string) (mcpPath, hooksPath, r
 }
 
 func cursorHookEntries(binPath string) map[string][]any {
+	quotedBin := quoteHookBinPath(binPath)
 	return map[string][]any{
 		"sessionStart": {
 			map[string]any{
-				"command": binPath + " hook session-start --format text",
+				"command": quotedBin + " hook session-start --format text",
 				"timeout": 5,
 			},
 		},
 		"stop": {
 			map[string]any{
-				"command": binPath + " hook session-end --format text",
+				"command": quotedBin + " hook session-end --format text",
 				"timeout": 5,
 			},
 		},
@@ -90,7 +91,7 @@ func uninstallCursor(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := atomicfile.Write(mcpPath, updated, 0o644); err != nil {
+				if err := atomicfile.WritePreservingMode(mcpPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -109,7 +110,7 @@ func uninstallCursor(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := atomicfile.Write(hooksPath, updated, 0o644); err != nil {
+				if err := atomicfile.WritePreservingMode(hooksPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -167,7 +168,7 @@ func cursorInstalledPaths(scope Scope, homeDir, projectDir string) (bool, []stri
 	if raw, err := readOptionalFile(mcpPath); err == nil && bytes.Contains(raw, []byte(`"zarah"`)) {
 		paths = append(paths, mcpPath)
 	}
-	if raw, err := readOptionalFile(hooksPath); err == nil && bytes.Contains(raw, []byte("zarah hook")) {
+	if raw, err := readOptionalFile(hooksPath); err == nil && containsZarahHook(raw) {
 		paths = append(paths, hooksPath)
 	}
 	if pathExists(rulePath) {

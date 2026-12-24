@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
+	"github.com/carlosrabelo/zarah/zarah/internal/bootstrap"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
@@ -225,6 +226,28 @@ func Parse(data []byte) (HandoffDoc, error) {
 	return doc, nil
 }
 
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i, r := range s {
+		next := i + utf8.RuneLen(r)
+		if next > maxBytes {
+			break
+		}
+		cut = next
+	}
+	return s[:cut]
+}
+
+func sanitizeHeaderValue(s string) string {
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "-->", " ")
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // FormatContextBlock wraps a rendered handoff document in injection markers.
 func FormatContextBlock(doc HandoffDoc) string {
 	raw, err := Render(doc)
@@ -233,7 +256,10 @@ func FormatContextBlock(doc HandoffDoc) string {
 	}
 	body := strings.TrimRight(string(raw), "\n")
 	return fmt.Sprintf("<!-- zarah:handoff from=%s branch=%s created=%s -->\n%s\n<!-- /zarah:handoff -->",
-		doc.FromAgent, doc.Branch, doc.CreatedAt, body)
+		sanitizeHeaderValue(doc.FromAgent),
+		sanitizeHeaderValue(doc.Branch),
+		sanitizeHeaderValue(doc.CreatedAt),
+		body)
 }
 
 func runGitReadOnly(rootDir string, args ...string) (string, error) {
@@ -329,12 +355,18 @@ func validateCaptureOptions(opts *CaptureOptions) error {
 	if len(opts.NextStep) > MaxFieldBytes {
 		return validationErrf("next_step exceeds maximum length of %d bytes", MaxFieldBytes)
 	}
+	if bootstrap.ContainsSecret(opts.Summary) {
+		return validationErrf("summary contains forbidden secret pattern")
+	}
+	if bootstrap.ContainsSecret(opts.NextStep) {
+		return validationErrf("next_step contains forbidden secret pattern")
+	}
 	opts.FromAgent = strings.TrimSpace(opts.FromAgent)
 	if opts.FromAgent == "" {
 		opts.FromAgent = "unknown"
 	}
 	if len(opts.FromAgent) > 64 {
-		opts.FromAgent = opts.FromAgent[:64]
+		opts.FromAgent = truncateUTF8Bytes(opts.FromAgent, 64)
 	}
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
@@ -376,10 +408,10 @@ func Capture(store *memory.Store, opts CaptureOptions) (HandoffDoc, error) {
 			}
 			if exists {
 				w, n := latestItems(stateDoc)
-				if summary == "" {
+				if summary == "" && !bootstrap.ContainsSecret(w) {
 					summary = w
 				}
-				if nextStep == "" {
+				if nextStep == "" && !bootstrap.ContainsSecret(n) {
 					nextStep = n
 				}
 			}
