@@ -11,12 +11,26 @@ DIST_DIR="$ROOT_DIR/dist"
 STAGE="$DIST_DIR/deb-root"
 SERVER_STAGE="$DIST_DIR/deb-server-root"
 
-VERSION="${VERSION:-$(git -C "$ROOT_DIR" describe --tags --always --dirty 2>/dev/null || echo 0.0.0)}"
-# Debian versions cannot have a leading "v" and must start with a digit.
-VERSION="${VERSION#v}"
+if [ -z "${VERSION:-}" ]; then
+  TAG="$(git -C "$ROOT_DIR" describe --tags --abbrev=0 2>/dev/null || true)"
+  if [ -n "$TAG" ]; then
+    VERSION="$(git -C "$ROOT_DIR" describe --tags --always --dirty 2>/dev/null || echo 0.1.0)"
+    VERSION="${VERSION#v}"
+  else
+    COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo 0)"
+    HASH="$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    DIRTY=""
+    if [ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null)" ]; then
+      DIRTY=".dirty"
+    fi
+    VERSION="0.1.0+git.${COUNT}.${HASH}${DIRTY}"
+  fi
+else
+  VERSION="${VERSION#v}"
+fi
 case "$VERSION" in
   [0-9]*) ;;
-  *) VERSION="0.0.0+git.${VERSION}" ;;
+  *) VERSION="0.1.0+git.${VERSION}" ;;
 esac
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 MAINTAINER="${MAINTAINER:-$(git -C "$ROOT_DIR" config user.email 2>/dev/null || echo unknown@localhost)}"
@@ -62,7 +76,7 @@ rm -rf "$STAGE"
 rm -rf "$SERVER_STAGE"
 install -D -m 755 "$SRC" "$SERVER_STAGE/usr/bin/$BINARY_NAME"
 mkdir -p "$SERVER_STAGE/lib/systemd/system" "$SERVER_STAGE/etc/zarah" "$SERVER_STAGE/DEBIAN"
-chmod 0755 "$SERVER_STAGE/DEBIAN" "$SERVER_STAGE/etc/zarah"
+chmod 0755 "$SERVER_STAGE" "$SERVER_STAGE/etc" "$SERVER_STAGE/etc/zarah" "$SERVER_STAGE/lib" "$SERVER_STAGE/lib/systemd" "$SERVER_STAGE/lib/systemd/system" "$SERVER_STAGE/usr" "$SERVER_STAGE/usr/bin" "$SERVER_STAGE/DEBIAN"
 
 cat >"$SERVER_STAGE/lib/systemd/system/zarah.service" <<'EOF'
 [Unit]
