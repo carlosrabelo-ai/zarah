@@ -45,7 +45,7 @@ Gates:
 | 007 | `done` | 004, 005 | [Lifecycle hooks](007-lifecycle-hooks.md) |
 | 008 | `done` | 006, 007 | [Agent plugins](008-agent-plugins.md) |
 | 009 | `done` | 003, 004, 005 | [Repository bootstrap](009-repo-bootstrap.md) |
-| 010 | `implementing` | 004, 006, 007, 008 | [Cross-agent handoff](010-cross-agent-handoff.md) |
+| 010 | `done` | 004, 006, 007, 008 | [Cross-agent handoff](010-cross-agent-handoff.md) |
 | 011 | `draft` | 004, 006, 007, 010 | [Offline spool and sync client](011-offline-spool-and-sync-client.md) |
 | 012 | `draft` | 004, 005, 010, 011 | [Sync server](012-sync-server.md) |
 | 013 | `draft` | 004, 005, 010, 012 | [Web console](013-web-console.md) |

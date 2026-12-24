@@ -123,6 +123,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runPlugin(opts, rest[1:], stdout, stderr, version)
 	case "bootstrap":
 		return runBootstrap(opts, rest[1:], stdout, stderr)
+	case "handoff":
+		return runHandoff(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage

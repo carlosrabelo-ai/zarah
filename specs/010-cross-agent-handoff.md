@@ -1,6 +1,6 @@
 # 010 — Cross-agent handoff
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 006, 007, 008`
 
 ## Goal
@@ -187,4 +187,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 010.2 Register `memory_handoff` MCP tool — add `zarah/internal/handoff/mcp.go` registering the 4th tool via `mcp.Server.RegisterTool` with `TestMCPMemoryHandoffTool`; verify tests pass.
 - [x] 010.3 Wire handoff callbacks into lifecycle hooks — connect `hooks.HandoffHooks` to `handoff.Capture` and `handoff.Consume` with `TestHookSessionEndToSessionStartHandoff`; verify tests pass.
 - [x] 010.4 Update plugin templates with `memory_handoff` — update `zarah/internal/plugins/templates.go` and add `TestPluginTemplatesIncludeMemoryHandoff`; verify `go test -v ./zarah/internal/plugins/...` passes.
-- [ ] 010.5 Wire `zarah handoff` CLI commands — register `write`, `show`, and `clear` subcommands in `zarah/internal/cli/` with CLI checkpoint test; verify consume-once checkpoint passes.
+- [x] 010.5 Wire `zarah handoff` CLI commands — register `write`, `show`, and `clear` subcommands in `zarah/internal/cli/` with CLI checkpoint test; verify consume-once checkpoint passes.
