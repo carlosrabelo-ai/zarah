@@ -1,20 +1,201 @@
 # zarah
 
-Persistent file-first Markdown memory system for coding agents with zero-LLM deterministic compaction and HTTP/REST sync.
+Persistent file-first Markdown memory system for coding agents with zero-LLM deterministic compaction, local SQLite FTS5 search, and VPN-agnostic HTTP/REST sync.
+
+## Highlights
+
+- Store authoritative project memory as plain Markdown files versioned with Git
+- Keep every capture, dedup, compaction, and search pipeline 100% deterministic and zero-LLM
+- Share project context across workstations using path-agnostic Git remote identity
+- Maintain a compact cross-project developer profile under `_global` with a 500-token ceiling
+- Seed existing repositories automatically with `zarah bootstrap` without modifying repo files
+- Hand off active task context across agents using consume-once `handoff.md` snapshots
+- Search historical logs and active state locally via pure-Go SQLite FTS5 BM25 ranking
+- Install non-destructive plugins for Antigravity, Claude Code, Gemini CLI, Codex CLI, and Cursor
+- Sync offline UUIDv7 event spools over localhost or any VPN using Bearer-authenticated HTTP/REST
+- Inspect projects, logs, handoffs, and search results in an optional read-only embedded Web console
+
+## Overview
+
+zarah gives coding agents durable, token-bounded memory across sessions without relying on external LLM APIs or cloud services. All authoritative data lives on disk as Markdown under `projects/<repo-id>/` (`state.md`, `handoff.md`, and append-only `log/YYYY-MM-DD.md`), while SQLite FTS5 (`index.db`) acts strictly as a disposable derived index.
+
+A strict privacy boundary ensures raw transcripts, prompt histories, tool outputs, and secrets never leave the local machine. Optional multi-machine synchronization works over `localhost`, WireGuard, Tailscale, OpenVPN, ZeroTier, SSH tunnels, or a TLS reverse proxy using a single static Linux binary (`CGO_ENABLED=0`). See [Architecture Guide](docs/architecture.md) and [MCP, Hooks, and Plugins Guide](docs/mcp-and-hooks.md) for deep technical details.
+
+## Prerequisites
+
+- **Go 1.24+** — required to build from source; [download](https://go.dev/dl/)
+- **dpkg** — optional, required only for Debian `.deb` packaging and system-wide install
+- **VPN or reverse proxy** — optional, recommended when exposing `zarah serve` beyond `127.0.0.1`
 
 ## Installation
+
+### Build from Source
+
+```bash
+git clone https://github.com/carlosrabelo/zarah.git
+cd zarah
+make build-linux
+```
+
+Install the release binary to `~/.local/bin` (or set `PREFIX` for a custom prefix):
+
+```bash
+make install
+make uninstall
+```
+
+### Debian Package
+
+```bash
+make package
+make install-system
+make uninstall-system
+```
+
+## Quick Start
 
 ```bash
 make build-linux
 make install
+zarah plugin install antigravity
+zarah bootstrap --project .
+zarah state --project .
+```
+
+## Usage
+
+### Resolve project identity and seed memory
+
+```bash
+zarah id --project .
+zarah bootstrap --project . --dry-run --json
+zarah bootstrap --project . --commits 10
+```
+
+### Append, inspect, and search memory
+
+```bash
+zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static builds"
+zarah append --global --type DECISION --tag style "Prefer concise idiomatic Go"
+zarah state --project .
+zarah state --global
+zarah search --query "sqlite" --type DECISION --limit 10
+zarah reindex
+```
+
+### Cross-agent handoffs
+
+```bash
+zarah handoff write --agent claude-code --summary "Refactoring auth cookies" --next "Run auth tests"
+zarah handoff show --json
+zarah handoff clear
+```
+
+### MCP server, lifecycle hooks, and agent plugins
+
+```bash
+zarah mcp --project .
+zarah hook session-start --project . --format text < /dev/null
+zarah hook session-end --project . --format json < /dev/null
+zarah plugin list
+zarah plugin install all
+zarah plugin export claude --out ./zarah-claude-bundle
+zarah plugin uninstall cursor
+```
+
+### Offline spool and multi-machine sync
+
+```bash
+zarah spool status --json
+zarah sync --project . --json
+zarah sync --project . --push-only
+zarah sync --project . --pull-only
+```
+
+### Sync server and optional read-only Web console
+
+```bash
+export ZARAH_SERVER_TOKEN="replace-with-at-least-32-random-bytes"
+zarah serve --listen 127.0.0.1:7842 --data-dir ~/.local/share/zarah-server
+zarah serve --listen 10.8.0.1:7842 --web --commit-interval 30
+```
+
+## Configuration
+
+Create `~/.config/zarah/config.yaml` (or pass `--config <path>` / `ZARAH_CONFIG`):
+
+```yaml
+# Directory holding projects/, index.db, spool/, and sync-state.yaml
+data_dir: ~/.local/share/zarah
+
+# Stable machine identifier written into events (defaults to sanitized hostname)
+machine_id: workstation-01
+
+# Token ceilings for state.md (4 UTF-8 bytes per token estimate)
+token_budget: 1500
+global_token_budget: 500
+include_global: true
+
+# Deterministic deduplication and TTL compaction settings
+dedup_threshold: 0.85
+wip_ttl_days: 14
+dead_end_ttl_days: 90
+
+# Optional HTTP/REST sync client settings
+sync:
+  enabled: false
+  server_url: http://127.0.0.1:7842
+  token: ""
+  timeout_ms: 1500
+
+# Optional HTTP/REST sync daemon settings
+server:
+  listen: 127.0.0.1:7842
+  token: ""
+  auto_commit: true
+  commit_interval_sec: 30
+  web_enabled: false
+```
+
+Supported environment overrides:
+
+```bash
+export ZARAH_CONFIG=~/.config/zarah/config.yaml
+export ZARAH_DATA_DIR=~/.local/share/zarah
+export ZARAH_MACHINE_ID=workstation-01
+export ZARAH_TOKEN_BUDGET=1500
+export ZARAH_GLOBAL_TOKEN_BUDGET=500
+export ZARAH_SYNC_ENABLED=true
+export ZARAH_SERVER_URL=http://10.8.0.1:7842
+export ZARAH_SYNC_TOKEN="replace-with-at-least-32-random-bytes"
+export ZARAH_SERVER_TOKEN="replace-with-at-least-32-random-bytes"
+```
+
+## Project Layout
+
+```text
+zarah/
+├── cmd/zarah/           # CLI entry point (main package)
+└── internal/            # Core store, index, MCP, hooks, plugins, bootstrap, handoff, spool, sync, server, web
+target/                  # Compiled binaries (target/debug/, target/release/, git-ignored)
+dist/                    # Debian packages (git-ignored)
+.make/                   # Build, test, install, and packaging scripts
+specs/                   # Architectural specifications
+docs/                    # Bilingual technical guides
 ```
 
 ## Development
 
 ```bash
-make build
-make test
-make quality
+make build             # Debug build into target/debug/zarah
+make build-linux       # Static release build into target/release/zarah
+make test              # Run all tests
+make quality           # Format, vet, and test
+make install           # Install release binary to ~/.local/bin
+make uninstall         # Remove binary from ~/.local/bin
+make package           # Build .deb into dist/ (binary at /usr/bin/zarah)
+make install-system    # Install the .deb system-wide (dpkg)
+make uninstall-system  # Remove the system-wide package
 ```
 
 ## License
