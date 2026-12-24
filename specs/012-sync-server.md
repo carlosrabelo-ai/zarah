@@ -1,6 +1,6 @@
 # 012 — Sync server
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `004, 005, 010, 011`
 
 ## Goal
@@ -189,7 +189,7 @@ zarah serve [--listen <host:port>] [--data-dir <dir>] [--token-env <VAR>] [--com
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 012.1 Implement Git repo wrapper and debounced commit worker — add `zarah/internal/gitrepo/gitrepo.go` and `gitrepo_test.go` ensuring only `projects/` is committed and shutdown flushes dirty changes; verify tests pass.
+- [x] 012.1 Implement Git repo wrapper and debounced commit worker — add `zarah/internal/gitrepo/gitrepo.go` and `gitrepo_test.go` ensuring only `projects/` is committed and shutdown flushes dirty changes; verify tests pass.
 - [ ] 012.2 Implement concurrent multi-machine reconciler — add `zarah/internal/server/reconciler.go` with per-repo mutex, `flock`, alphabetical lock order, idempotency lookup, and out-of-order `memory.Reduce()` convergence; verify unit tests pass.
 - [ ] 012.3 Implement auth middleware, listen validation, and core HTTP endpoints — add `zarah/internal/server/listen.go`, `listen_test.go`, and `server.go` covering Bearer auth, `/v1/health`, `/v1/status`, `/v1/events`, and `/v1/projects/{repoID}/state` (`ETag`/`304`/`404`) with tests; verify tests pass.
 - [ ] 012.4 Implement pagination, handoff, search endpoints, and convergence test — add `/v1/projects/{repoID}/events`, `GET`/`PUT /v1/projects/{repoID}/handoff`, `/v1/search`, `TestHandoffPutGetLastWriterWins`, and `TestConcurrentThreeMachineConvergence` in `server_test.go`; verify `go test -v ./zarah/internal/server/...` passes.
