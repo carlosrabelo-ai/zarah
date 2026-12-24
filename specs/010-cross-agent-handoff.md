@@ -16,6 +16,8 @@ From [000-constitution.md](000-constitution.md):
 - All reads/writes execute under `store.WithLock(repoID, ...)` using atomic file replacement (`tmp` → `fsync` → `close` → `rename`).
 - Default TTL is `72` hours (configurable `1..720` hours). Expired or already-consumed handoffs are never injected.
 - Consume-once semantics on `session-start` prevent stale handoffs from looping across subsequent sessions.
+- Read-only / missing fast-path: `Load`, `Consume`, and `Clear` check `os.Stat(Path(store, repoID))` before acquiring `store.WithLock`, returning immediately without creating empty `projects/<repo-id>/` directories or `.lock` files when `handoff.md` is absent.
+- Hardening: `FromAgent` is truncated on valid UTF-8 rune boundaries (max 64 bytes); `FormatContextBlock` sanitizes `\r`, `\n`, and `-->` from header metadata; secret patterns in `Summary` / `NextStep` are rejected on `Capture` and skipped when falling back to `state.md`.
 
 ## Behavior
 

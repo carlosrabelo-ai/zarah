@@ -207,12 +207,13 @@ All hook commands set timeout `5` seconds and invoke `<bin> hook session-start` 
 ```text
 zarah plugin list [--scope <user|workspace>] [--project <dir>] [--json]
 zarah plugin install <tool|all> [--scope <user|workspace>] [--project <dir>] [--bin <path>] [--force-all] [--dry-run] [--json]
-zarah plugin uninstall <tool|all> [--scope <user|workspace>] [--project <dir>] [--json]
-zarah plugin export --tool <tool> --out <dir> [--bin <path>]
+zarah plugin uninstall <tool|all> [--scope <user|workspace>] [--project <dir>] [--dry-run] [--json]
+zarah plugin export --tool <tool> --out <dir> [--bin <path>] [--json]
 ```
 
 - `install all`: installs for every detected tool (`DetectInstalled == true`); with `--force-all`, installs for all 5 tools regardless of detection.
-- `--dry-run`: computes and prints planned `FileChange` actions without modifying disk.
+- `--dry-run` (supported on `install` and `uninstall`): computes and prints planned `FileChange` actions without modifying disk.
+- `export --json`: prints JSON encoding of `InstallReport` for the exported bundle.
 - Invalid `<tool>` name prints `zarah plugin: unknown tool "<val>" (expected antigravity, claude, gemini, codex, cursor, or all)\n` to `stderr` and exits `2`.
 - Invalid `--scope` prints `zarah plugin: invalid scope "<val>" (expected user or workspace)\n` to `stderr` and exits `2`.
 - Exit codes: `0` success, `1` I/O/JSON parse error, `2` CLI usage/validation error.

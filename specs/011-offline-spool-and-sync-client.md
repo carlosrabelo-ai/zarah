@@ -217,18 +217,19 @@ func (c *Client) DrainSpool(ctx context.Context, q *spool.Queue) (DrainStats, er
 
 When `cfg.Sync.Enabled == true`:
 
-- `zarah append`, `memory_append` (`mcp.Options.OnAppend`), and `zarah hook session-end` enqueue every **non-deduplicated** new event into `spool.Queue` immediately after local write.
-- `zarah hook session-start` wires `SyncHooks.PullState` (bounded by `cfg.Sync.TimeoutMS`, default `1500ms`).
-- `zarah hook session-end` wires `SyncHooks.DrainSpool` (bounded by `cfg.Sync.TimeoutMS`, default `1500ms`), mapping `synced = stats.Applied + stats.Duplicates` and `pending = stats.Pending`.
+- `zarah append`, `memory_append` (`mcp.Options.OnAppend`), `zarah bootstrap` (`bootstrap.Options.OnAppend`), and `zarah hook session-end` (`hooks.SyncHooks.OnAppend`) enqueue every **non-deduplicated** new event into `spool.Queue` immediately after local write.
+- `zarah hook session-start` wires `SyncHooks.PullState` (bounded by `cfg.Sync.TimeoutMS`, default `1500ms`) and best-effort pulls `_global` state (when `include_global` is true) plus remote `handoff.md`.
+- `zarah hook session-end` wires `SyncHooks.DrainSpool` (bounded by `cfg.Sync.TimeoutMS`, default `1500ms`), mapping `synced = stats.Applied + stats.Duplicates` and `pending = stats.Pending`, and best-effort pushes local `handoff.md`.
+- Post-`014` hardening: `DrainSpool` validates returned `event_id` values against the outbound chunk and `uuidv7.Parse`; `PullAndApplyEvents`, `applyPulledState`, and `SyncHandoff` enforce cross-repo `repo_id` checks; `sync-state.yaml` updates are serialized with `syscall.Flock` on `sync-state.lock`; stalled `has_more` loops return an explicit error; `SyncHandoff` compares `CreatedAt` via UTC `time.Time` RFC3339 parsing.
 
 ### CLI commands
 
 ```text
-zarah sync [--project <dir>] [--repo-id <id>] [--push-only] [--pull-only] [--json]
+zarah sync [--project <dir>] [--repo-id <id>] [--global] [--push-only] [--pull-only] [--json]
 zarah spool status [--json]
 ```
 
-- `zarah sync`: runs `DrainSpool` (unless `--pull-only`) then `PullEvents` + `PullState` for the resolved repo (unless `--push-only`). Uses a `15s` request timeout. Exit code `3` on auth failure (`401`), `2` on invalid `server_url` or CLI flags, `1` on network/server failure, `0` on full success.
+- `zarah sync`: runs `DrainSpool` (unless `--pull-only`) then `PullEvents` + `PullState` (refreshing the index via `UpsertStateFile`) for the resolved repo (or `_global` when `--global` is passed; mutually exclusive with `--repo-id`) unless `--push-only`. Uses a `15s` request timeout. Exit code `3` on auth failure (`401`), `2` on invalid `server_url` or CLI flags, `1` on network/server failure, `0` on full success.
 - `zarah spool status`: prints pending/corrupt/rejected counts and oldest/newest UUIDv7 (or JSON of `spool.Status`).
 
 ## Acceptance

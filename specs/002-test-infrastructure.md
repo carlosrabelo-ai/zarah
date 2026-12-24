@@ -69,7 +69,7 @@ install: ## Install to ~/.local/bin (requires prior make build-linux)
 uninstall: ## Remove from ~/.local/bin (sudo only if needed)
 	@./.make/uninstall.sh
 
-package: ## Build a .deb into dist/ (requires prior make build-linux)
+package: ## Build .deb packages into dist/ (requires prior make build-linux)
 	@./.make/package.sh
 
 install-system: ## Install the .deb system-wide (requires prior make package)
@@ -94,7 +94,7 @@ All nine scripts are executable (`chmod +x .make/*.sh`):
    ```
    and exits `1`. Resolves destination `${PREFIX%/}/bin` when `PREFIX` is set, else invoking user's `~/.local/bin` (honoring `SUDO_USER` via `getent passwd`). Copies with `install -D -m 755` (running `sudo -u "$SUDO_USER"` when invoked under `sudo` for a user-home path, or escalating with `sudo` only if destination is not writable).
 6. **`.make/uninstall.sh`**: Removes `${PREFIX%/}/bin/$BINARY_NAME` (when `PREFIX` is set) or invoking user's `~/.local/bin/$BINARY_NAME`. Escalates with `sudo rm -f` only if the parent directory is not writable. Prints `Not installed (checked: <path>)` and exits `0` when absent.
-7. **`.make/package.sh`**: Checks `SRC="$TARGET_DIR/release/$BINARY_NAME"` (exits `1` with `hint:  run make build-linux first` if missing) and `command -v dpkg-deb` (exits `1` with `error: dpkg-deb not found (install dpkg)` if missing). Strips leading `v` from `VERSION` (default `0.0.0` if no git tag/commit). Determines `ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"`. Stages binary at `$DIST_DIR/deb-root/usr/bin/$BINARY_NAME` (`0755`), writes `$DIST_DIR/deb-root/DEBIAN/control` (`Package: zarah`, `Version`, `Section: utils`, `Priority: optional`, `Architecture`, `Maintainer`, `Description: Persistent file-first Markdown memory system for coding agents`), runs `dpkg-deb --root-owner-group --build "$STAGE" "$OUT"` writing `dist/zarah_${VERSION}_${ARCH}.deb`, and removes `$STAGE`.
+7. **`.make/package.sh`**: Checks `SRC="$TARGET_DIR/release/$BINARY_NAME"` (exits `1` with `hint:  run make build-linux first` if missing) and `command -v dpkg-deb` (exits `1` with `error: dpkg-deb not found (install dpkg)` if missing). Computes a monotonic Debian `VERSION` (`git describe --tags` stripped of leading `v` when tagged, otherwise `0.1.0+git.<commit-count>.<short-hash>[.dirty]`; manual non-digit overrides are prefixed with `0.1.0+git.`). Determines `ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"`. Builds both `dist/zarah_${VERSION}_${ARCH}.deb` (workstation CLI at `/usr/bin/zarah`) and `dist/zarah-server_${VERSION}_${ARCH}.deb` (self-contained systemd daemon with `Conflicts: zarah`, `Replaces: zarah`, `Recommends: git`, hardened `/lib/systemd/system/zarah.service`, and `0600` conffile `/etc/zarah/server.env` defaulting to `ZARAH_LISTEN=127.0.0.1:7842` with leak-free atomic token generation in `postinst`). Sets explicit `chmod 0755` on staging directories in both packages and removes staging trees after `dpkg-deb --root-owner-group --build`.
 8. **`.make/install-system.sh`**: Locates newest `dist/zarah_*.deb`. If missing, prints `error: no .deb for zarah in <DIST_DIR>` and `hint:  run make build-linux && make package first` and exits `1`. Runs `dpkg -i "$DEB"` (prefixed with `sudo` if `id -u` ≠ 0).
 9. **`.make/uninstall-system.sh`**: Checks `dpkg-query -W -f='${Status}' zarah`. If not installed, prints `Not installed: zarah` and exits `0`. Otherwise runs `dpkg -r zarah` (prefixed with `sudo` if `id -u` ≠ 0).
 

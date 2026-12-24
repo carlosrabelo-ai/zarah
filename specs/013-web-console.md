@@ -18,6 +18,7 @@ From [000-constitution.md](000-constitution.md):
 - All user/memory content is rendered strictly through Go `html/template` auto-escaping (immune to XSS).
 - Session authentication verifies `server.token` via `subtle.ConstantTimeCompare` and signs an `HttpOnly; SameSite=Strict; Path=/web/` cookie with HMAC-SHA256.
 - Route parameters (`repoID`, `date`) are strictly validated before touching the filesystem to eliminate path traversal.
+- Post-`014` hardening: dashboard skips empty `.lock`-only directories; handoff-only projects (no `state.md` yet) appear on the dashboard and render `200 OK`; traversal check inspects only path components (allowing query strings such as `?q=v1..v2`); `renderPage` buffers template output before writing headers; login reads `r.PostFormValue("token")`, compares SHA-256 digests in constant time, sets `Secure` cookie when TLS or `X-Forwarded-Proto: https` is detected, and enforces per-IP rate limiting (10 failures / 1 min → `429 Too Many Requests` with `Retry-After`).
 
 ## Behavior
 

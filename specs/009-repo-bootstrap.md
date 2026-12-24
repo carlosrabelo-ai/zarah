@@ -30,6 +30,7 @@ type Options struct {
 	MachineID  string
 	MaxCommits int // default 10, clamped to [0, 50]
 	DryRun     bool
+	OnAppend   func(ev memory.Event, remoteURL string) error
 	Now        func() time.Time
 }
 

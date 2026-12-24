@@ -76,7 +76,7 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `.make/` | Executable bash scripts (`build.sh`, `build-linux.sh`, `test.sh`, `clean.sh`, `install.sh`, `uninstall.sh`, `package.sh`, `install-system.sh`, `uninstall-system.sh`) |
 | `.gitignore` | Canonical bannered ignore file (`SECRETS`, `GO`, `EDITORS`, `OS`), no AI/agent ignores |
 | `target/` | Compiled output (`target/debug/zarah`, `target/release/zarah`), git-ignored |
-| `dist/` | Debian packages (`dist/zarah_<version>_<arch>.deb`), git-ignored |
+| `dist/` | Debian packages (`dist/zarah_<version>_<arch>.deb`, `dist/zarah-server_<version>_<arch>.deb`), git-ignored |
 | `testdata/` | Shared test fixtures (JSON, Markdown, Git fixture helpers) |
 | `zarah/cmd/zarah/main.go` | CLI entry point (`package main`, ≤ 50 lines, delegates to `internal/cli`) |
 | `zarah/internal/cli/` | Subcommand dispatch, flag parsing, exit codes, and help output |
@@ -94,8 +94,9 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `zarah/internal/bootstrap/` | Zero-LLM deterministic repository seeding (`zarah bootstrap`) |
 | `zarah/internal/handoff/` | Single-slot cross-agent handoff (`handoff.md`), `memory_handoff`, and hook/sync integration |
 | `zarah/internal/web/` | Optional embedded read-only Web console (`zarah serve --web`, `embed.FS` + `html/template`) |
+| `zarah/internal/atomicfile/` | Leaf stdlib-only atomic file writer (`Write`, `WritePreservingMode`, directory fsync) |
 | `zarah/internal/plugins/` | Agent plugin/extension bundles and non-destructive tool installers for Antigravity, Claude Code, Gemini CLI, Codex CLI, and Cursor |
-| `specs/` | Architectural specifications governing the project (`000`..`014`) |
+| `specs/` | Architectural specifications governing the project (`000`..`015`) |
 | `LICENSE` | MIT License (required from the first commit / `001`) |
 | `README.md` | English overview (bootstrap stub in `001`; full depth in `014`) |
 | `README-PT.md` | Brazilian Portuguese overview (bootstrap stub in `001`; full depth in `014`) |
@@ -108,7 +109,7 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
   1. `modernc.org/sqlite` — pure-Go SQLite 3 with FTS5 enabled, compatible with `CGO_ENABLED=0`.
   2. `gopkg.in/yaml.v3` — deterministic YAML encoding/decoding for `config.yaml`, `local-repos.yaml`, and `state.md` frontmatter.
   3. Go standard library for everything else (`net/http`, `net/netip`, `encoding/json`, `crypto/sha256`, `crypto/rand`, `crypto/subtle`, `syscall.Flock`, `flag`, `os/exec`, `database/sql`).
-- **Import hierarchy**: `zarah/cmd/zarah` → `zarah/internal/cli` → feature packages (`mcp`, `hooks`, `server`, `syncclient`) → core packages (`memory`, `index`, `spool`, `gitrepo`) → leaf packages (`config`, `uuidv7`, `projectid`). Cycles are forbidden. Leaf packages never import higher layers.
+- **Import hierarchy**: `zarah/cmd/zarah` → `zarah/internal/cli` → feature packages (`mcp`, `hooks`, `server`, `syncclient`) → core packages (`memory`, `index`, `spool`, `gitrepo`) → leaf packages (`atomicfile`, `config`, `uuidv7`, `projectid`). Cycles are forbidden. Leaf packages never import higher layers.
 - **File & code conventions**:
   - `zarah/cmd/zarah/main.go` is strictly ≤ 50 lines (flag/arg forwarding + exit code only).
   - Internal source files target ≤ 200 lines (split by domain concern if larger).
@@ -118,7 +119,7 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
   - Tests live next to source as `*_test.go` using table-driven subtests (`t.Run`).
 - **Build, packaging, ignore, and README contracts**:
   - **Makefile**: Starts with `MAKEFLAGS += --no-print-directory` (line 1) and `.DEFAULT_GOAL := help` (line 3); single alphabetical `.PHONY` line; `grep+awk` self-documenting `help` target; `build` produces debug binary at `target/debug/zarah`; `build-linux` produces static release binary at `target/release/zarah`; `quality` runs `fmt lint test`; `clean` removes `target/` and `dist/`; `install`/`uninstall` target `~/.local/bin` (or `$PREFIX/bin`) using `target/release/zarah` with no build dependency; zero target aliases (no `deb`, `format`, `tests`, or `all`).
-  - **Debian packaging**: `package` builds `dist/zarah_<version>_<arch>.deb` from `target/release/zarah` with binary staged at `/usr/bin/zarah`; `install-system` runs `dpkg -i` on the `.deb` and `uninstall-system` runs `dpkg -r zarah` (never copying binaries to `/usr/local/bin`, no `SYSTEM=1`).
+  - **Debian packaging**: `package` builds both `dist/zarah_<version>_<arch>.deb` (workstation CLI) and `dist/zarah-server_<version>_<arch>.deb` (self-contained systemd daemon with `/etc/zarah/server.env`) from `target/release/zarah` with binary staged at `/usr/bin/zarah`; `install-system` runs `dpkg -i` on the workstation `.deb` and `uninstall-system` runs `dpkg -r zarah` (never copying binaries to `/usr/local/bin`, no `SYSTEM=1`).
   - **`.gitignore`**: Uses 76-character `====` banners in exact order `SECRETS`, `GO`, `EDITORS`, `OS`. Ignores `target/`, `dist/`, `/zarah` with `!/zarah/` (never bare `zarah`), so `git check-ignore -v zarah/cmd/zarah/main.go` prints nothing. Never ignores AI/agent tooling directories.
   - **README**: Bootstrap stub (`README.md` + `README-PT.md` + `LICENSE`) ships in `001`. Full bilingual documentation with identical heading order and `docs/` guides ship in `014`.
 

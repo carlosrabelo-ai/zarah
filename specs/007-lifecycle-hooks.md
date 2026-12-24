@@ -41,6 +41,7 @@ type HookInput struct {
 
 type SyncHooks struct {
 	PullState  func(ctx context.Context, repoID string) error
+	OnAppend   func(ev memory.Event, remoteURL string) error
 	DrainSpool func(ctx context.Context) (synced int, pending int, err error)
 	Timeout    time.Duration // default 1500ms
 }
@@ -129,7 +130,7 @@ zarah hook session-end [--project <dir>] [--format <text|json|claude|antigravity
    - Count `Appended` vs `Deduplicated`; upsert non-deduplicated events into `opts.Index`.
 3. Call `opts.Store.CompactProject(repoID, now)` to expire stale `[WIP]` / `[FAILED]` items and enforce the 1,500-token ceiling. Record `Compacted`, `Evicted`, `TokenEstimate`.
 4. Call `opts.Index.SyncIncremental(ctx)` (auto-rebuild if `NeedsRebuild()`). Errors are logged to `stderr` and do not fail the hook.
-5. If `opts.Handoff.CaptureHandoff != nil`, invoke it best-effort (errors logged to `stderr`) to refresh `projects/<repo-id>/handoff.md`.
+5. If `opts.Handoff.CaptureHandoff != nil`, invoke it best-effort (errors logged to `stderr`) to refresh `projects/<repo-id>/handoff.md`. The CLI derives the `agent` hint from `--format` (`"claude"` or `"antigravity"`; `""` for `text`/`json`).
 6. If `opts.Sync.DrainSpool != nil`, call it with `context.WithTimeout(ctx, opts.Sync.Timeout)`. Errors are logged to `stderr` and leave pending spool files intact.
 7. Output:
    - `--format text` (default): prints `zarah hook session-end: repo=<id> appended=<A> dedup=<D> evicted=<E> tokens=<T> synced=<S> pending=<P>\n`.

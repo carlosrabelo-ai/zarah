@@ -67,6 +67,7 @@ Exact Brazilian Portuguese mirror using headings:
 ## Out of scope
 
 - Implementing any code, tests, plugin installers, Web UI, or Makefile changes (completed in `001`..`013`).
+- Bilingual daily workflow, multi-machine walkthrough, and operations guide (`docs/user-guide.md` and `docs/user-guide-PT.md`), added in `015`.
 
 ## Tasks
 

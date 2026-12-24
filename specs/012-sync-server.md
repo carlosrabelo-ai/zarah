@@ -18,6 +18,7 @@ From [000-constitution.md](000-constitution.md):
 - Out-of-order older `event_id` arrivals trigger a deterministic full `memory.Reduce()` over the repository's logs, guaranteeing identical converged `state.md` across arbitrary offline delays.
 - Git auto-commits stage exclusively `projects/` (never `index.db*`, `spool/`, `*.lock`, `local-repos.yaml`, or `sync-state.yaml`) without invoking a shell interpreter.
 - Graceful shutdown on `SIGINT`/`SIGTERM` stops HTTP acceptance, flushes pending dirty Git commits, and closes SQLite cleanly.
+- Post-`014` packaging & hardening: packaged separately as `dist/zarah-server_<version>_<arch>.deb` with a hardened systemd unit (`zarah.service`) and safe `127.0.0.1:7842` default in `/etc/zarah/server.env`; `http.Server` sets `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 30s`, `IdleTimeout: 60s`, and `MaxHeaderBytes: 1 MiB`; `requireAuth` compares SHA-256 digests in constant time; `countProjects` ignores empty `.lock`-only directories; `PUT /v1/projects/{repoID}/handoff` enforces RFC3339 validation, field/secret limits, and UTC LWW comparison; `POST /v1/search` returns `413` over 64 KiB and `400` on trailing JSON; reconciler refreshes only the modified `repoID` via `UpsertEvent` + `UpsertStateFile`; `CommitWorker.Flush` retains dirty state on failure for retry; `ensureGitignore` writes atomically.
 
 ## Behavior
 
