@@ -113,6 +113,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runAppend(opts, rest[1:], stdin, stdout, stderr)
 	case "reindex":
 		return runReindex(opts, rest[1:], stdout, stderr)
+	case "search":
+		return runSearch(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
