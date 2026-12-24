@@ -9,47 +9,9 @@ import (
 	"syscall"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return fmt.Errorf("create temp file in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file %s: %w", tmpName, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("rename %s to %s: %w", tmpName, path, err)
-	}
-	cleanup = false
-	return nil
-}
 
 func splitRepoID(repoID string) (slug, hash string, ok bool) {
 	if !IsValidRepoID(repoID) {
@@ -128,7 +90,7 @@ func resolveLocalRegistry(rootDir, dataDir string) (Identity, error) {
 	if err != nil {
 		return Identity{}, fmt.Errorf("encode local registry: %w", err)
 	}
-	if err := writeFileAtomic(regPath, encoded, 0o644); err != nil {
+	if err := atomicfile.Write(regPath, encoded, 0o644); err != nil {
 		return Identity{}, err
 	}
 

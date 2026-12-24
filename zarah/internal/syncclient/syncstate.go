@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
@@ -42,49 +43,11 @@ func LoadSyncState(dataDir string) (map[string]RepoSyncState, error) {
 
 // SaveSyncState atomically writes state to <data-dir>/sync-state.yaml.
 func SaveSyncState(dataDir string, state map[string]RepoSyncState) error {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return fmt.Errorf("create data dir: %w", err)
-	}
 	encoded, err := yaml.Marshal(state)
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", syncStateFile, err)
 	}
-	tmp, err := os.CreateTemp(dataDir, ".sync-state-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp sync state: %w", err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(encoded); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp sync state: %w", err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp sync state: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp sync state: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp sync state: %w", err)
-	}
-	if err := os.Rename(tmpName, syncStatePath(dataDir)); err != nil {
-		return fmt.Errorf("rename sync state: %w", err)
-	}
-	cleanup = false
-	d, err := os.Open(dataDir)
-	if err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
+	return atomicfile.Write(syncStatePath(dataDir), encoded, 0o644)
 }
 
 // PullAndApplyEvents pages through remote events starting after state[repoID].LastEventID

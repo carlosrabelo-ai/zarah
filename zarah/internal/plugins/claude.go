@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 func claudePaths(scope Scope, homeDir, projectDir string) (mcpPath, settingsPath, skillDir string) {
@@ -111,7 +113,7 @@ func uninstallClaude(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := writeFileAtomic(mcpPath, updated, 0o644); err != nil {
+				if err := atomicfile.Write(mcpPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -130,7 +132,7 @@ func uninstallClaude(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := writeFileAtomic(settingsPath, updated, 0o644); err != nil {
+				if err := atomicfile.Write(settingsPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}

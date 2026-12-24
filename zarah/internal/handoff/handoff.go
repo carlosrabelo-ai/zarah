@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
@@ -284,18 +285,6 @@ func GitSnapshot(rootDir string) (branch string, files []string, totalDirty int)
 	return branch, files, totalDirty
 }
 
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open dir %s: %w", dir, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", dir, err)
-	}
-	return nil
-}
-
 // WriteAtomic renders doc and atomically replaces projects/<repo-id>/handoff.md.
 // Callers must hold store.WithLock(doc.RepoID, ...) or accept single-writer safety.
 func WriteAtomic(store *memory.Store, doc HandoffDoc) error {
@@ -306,41 +295,7 @@ func WriteAtomic(store *memory.Store, doc HandoffDoc) error {
 	if err != nil {
 		return err
 	}
-	dir := store.ProjectDir(doc.RepoID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create project dir %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, ".handoff-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp handoff file: %w", err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(rendered); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp handoff file: %w", err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp handoff file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp handoff file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp handoff file: %w", err)
-	}
-	if err := os.Rename(tmpName, Path(store, doc.RepoID)); err != nil {
-		return fmt.Errorf("rename handoff file: %w", err)
-	}
-	cleanup = false
-	return syncDir(dir)
+	return atomicfile.Write(Path(store, doc.RepoID), rendered, 0o644)
 }
 
 func validateCaptureOptions(opts *CaptureOptions) error {

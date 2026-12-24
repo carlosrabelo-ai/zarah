@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 func cursorPaths(scope Scope, homeDir, projectDir string) (mcpPath, hooksPath, rulePath string) {
@@ -88,7 +90,7 @@ func uninstallCursor(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := writeFileAtomic(mcpPath, updated, 0o644); err != nil {
+				if err := atomicfile.Write(mcpPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}
@@ -107,7 +109,7 @@ func uninstallCursor(opts InstallOptions) (InstallReport, error) {
 		}
 		if changed {
 			if !opts.DryRun {
-				if err := writeFileAtomic(hooksPath, updated, 0o644); err != nil {
+				if err := atomicfile.Write(hooksPath, updated, 0o644); err != nil {
 					return InstallReport{}, err
 				}
 			}

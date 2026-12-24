@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 // SpoolEntry pairs a pending spool file path with its decoded event.
@@ -43,55 +45,6 @@ func (q *Queue) Dir() string {
 func (q *Queue) corruptDir() string  { return filepath.Join(q.dir, "corrupt") }
 func (q *Queue) rejectedDir() string { return filepath.Join(q.dir, "rejected") }
 
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open dir %s: %w", dir, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", dir, err)
-	}
-	return nil
-}
-
-func writeFileAtomic(dir, targetPath string, data []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create dir %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, ".spool-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file: %w", err)
-	}
-	if err := os.Rename(tmpName, targetPath); err != nil {
-		return fmt.Errorf("rename temp file to %s: %w", targetPath, err)
-	}
-	cleanup = false
-	return syncDir(dir)
-}
-
 // Enqueue validates e and writes it atomically to <data-dir>/spool/<event_id>.json.
 func (q *Queue) Enqueue(e SpoolEvent) (string, error) {
 	if err := ValidateEvent(e); err != nil {
@@ -105,7 +58,7 @@ func (q *Queue) Enqueue(e SpoolEvent) (string, error) {
 		return "", fmt.Errorf("spool event exceeds maximum size of %d bytes", MaxEventBytes)
 	}
 	target := filepath.Join(q.dir, e.EventID+".json")
-	if err := writeFileAtomic(q.dir, target, data); err != nil {
+	if err := atomicfile.Write(target, data, 0o644); err != nil {
 		return "", err
 	}
 	return target, nil
@@ -120,7 +73,7 @@ func (q *Queue) quarantine(srcPath, name string) error {
 	if err := os.Rename(srcPath, dst); err != nil {
 		return fmt.Errorf("quarantine corrupt file %s: %w", name, err)
 	}
-	return syncDir(cDir)
+	return atomicfile.SyncDir(cDir)
 }
 
 // List returns valid pending spool entries sorted lexicographically by filename
@@ -187,7 +140,7 @@ func (q *Queue) Reject(eventID, reason string) error {
 		return fmt.Errorf("reject spool event %s: %w", eventID, err)
 	}
 	reasonPath := filepath.Join(rDir, eventID+".reason.txt")
-	if err := writeFileAtomic(rDir, reasonPath, []byte(strings.TrimSpace(reason)+"\n")); err != nil {
+	if err := atomicfile.Write(reasonPath, []byte(strings.TrimSpace(reason)+"\n"), 0o644); err != nil {
 		return err
 	}
 	return nil

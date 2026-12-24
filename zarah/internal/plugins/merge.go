@@ -6,8 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 const (
@@ -16,45 +17,6 @@ const (
 	MDBeginMarker   = "<!-- BEGIN ZARAH MANAGED -->"
 	MDEndMarker     = "<!-- END ZARAH MANAGED -->"
 )
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, ".zarah-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp file %s: %w", tmpName, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file %s: %w", tmpName, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("rename %s to %s: %w", tmpName, path, err)
-	}
-	cleanup = false
-	return nil
-}
 
 func backupOnce(path string, dryRun bool) (*FileChange, error) {
 	bakPath := path + ".zarah.bak"
@@ -69,7 +31,7 @@ func backupOnce(path string, dryRun bool) (*FileChange, error) {
 		return nil, fmt.Errorf("read %s for backup: %w", path, err)
 	}
 	if !dryRun {
-		if err := writeFileAtomic(bakPath, raw, 0o600); err != nil {
+		if err := atomicfile.Write(bakPath, raw, 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -98,7 +60,7 @@ func writeManagedFile(path string, content []byte, dryRun, backup bool) ([]FileC
 	}
 
 	if !dryRun {
-		if err := writeFileAtomic(path, content, 0o644); err != nil {
+		if err := atomicfile.Write(path, content, 0o644); err != nil {
 			return nil, err
 		}
 	}

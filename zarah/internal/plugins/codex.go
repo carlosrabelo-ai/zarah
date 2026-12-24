@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 func codexPaths(scope Scope, homeDir, projectDir string) (tomlPath, agentsPath string) {
@@ -66,7 +68,7 @@ func uninstallManagedBlockFile(path, beginMarker, endMarker string, dryRun bool)
 		return FileChange{Path: path, Action: "removed"}, nil
 	}
 	if !dryRun {
-		if err := writeFileAtomic(path, []byte(updated), 0o644); err != nil {
+		if err := atomicfile.Write(path, []byte(updated), 0o644); err != nil {
 			return FileChange{}, err
 		}
 	}

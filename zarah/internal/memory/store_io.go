@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
 
@@ -87,18 +88,6 @@ func (s *Store) LoadState(repoID string) (StateDoc, bool, error) {
 	return doc, true, nil
 }
 
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open dir %s for sync: %w", dir, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", dir, err)
-	}
-	return nil
-}
-
 // WriteStateAtomic renders doc and atomically replaces projects/<repo-id>/state.md
 // via temp file -> fsync -> close -> rename -> parent dir fsync.
 func (s *Store) WriteStateAtomic(doc StateDoc) ([]byte, error) {
@@ -109,44 +98,7 @@ func (s *Store) WriteStateAtomic(doc StateDoc) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("render state for %s: %w", doc.Frontmatter.RepoID, err)
 	}
-	dir := s.ProjectDir(doc.Frontmatter.RepoID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("create project dir %s: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".state-*.tmp")
-	if err != nil {
-		return nil, fmt.Errorf("create temp state file in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(rendered); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("write temp state file %s: %w", tmpName, err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("chmod temp state file %s: %w", tmpName, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("sync temp state file %s: %w", tmpName, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, fmt.Errorf("close temp state file %s: %w", tmpName, err)
-	}
-	if err := os.Rename(tmpName, s.StatePath(doc.Frontmatter.RepoID)); err != nil {
-		return nil, fmt.Errorf("rename temp state file %s: %w", tmpName, err)
-	}
-	cleanup = false
-
-	if err := syncDir(dir); err != nil {
+	if err := atomicfile.Write(s.StatePath(doc.Frontmatter.RepoID), rendered, 0o644); err != nil {
 		return nil, err
 	}
 	return rendered, nil

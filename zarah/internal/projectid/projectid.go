@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 const zarahIDFile = ".zarah-id"
@@ -215,7 +217,7 @@ func Pin(dir string, id Identity) (string, error) {
 		}
 	}
 	idPath := filepath.Join(root, zarahIDFile)
-	if err := writeFileAtomic(idPath, []byte(id.RepoID+"\n"), 0o644); err != nil {
+	if err := atomicfile.Write(idPath, []byte(id.RepoID+"\n"), 0o644); err != nil {
 		return "", err
 	}
 	return idPath, nil
