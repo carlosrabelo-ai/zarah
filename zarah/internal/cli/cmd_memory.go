@@ -1,0 +1,252 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/config"
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
+	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+)
+
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringSliceFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
+type stateJSONOutput struct {
+	RepoID        string `json:"repo_id"`
+	Exists        bool   `json:"exists"`
+	Revision      uint64 `json:"revision"`
+	TokenEstimate int    `json:"token_estimate"`
+	UpdatedAt     string `json:"updated_at"`
+	StateMarkdown string `json:"state_markdown"`
+}
+
+func newStoreFromConfig(cfg config.Config) *memory.Store {
+	compCfg := memory.DefaultCompactionConfig()
+	compCfg.TokenBudget = cfg.TokenBudget
+	compCfg.GlobalTokenBudget = cfg.GlobalTokenBudget
+	compCfg.WIPTTLDays = cfg.WIPTTLDays
+	compCfg.DeadEndTTLDays = cfg.DeadEndTTLDays
+	return memory.NewStore(cfg.DataDir, compCfg, cfg.DedupThreshold)
+}
+
+func resolveRepoScope(projectDir, repoIDFlag string, globalFlag bool, dataDir string) (string, string, int, error) {
+	if globalFlag && repoIDFlag != "" && repoIDFlag != projectid.GlobalRepoID {
+		return "", "", exitUsage, fmt.Errorf("cannot combine --global with --repo-id")
+	}
+	if globalFlag {
+		return projectid.GlobalRepoID, "", exitOK, nil
+	}
+	if repoIDFlag != "" {
+		if !projectid.IsValidRepoID(repoIDFlag) {
+			return "", "", exitUsage, fmt.Errorf("invalid repo_id %q", repoIDFlag)
+		}
+		return repoIDFlag, "", exitOK, nil
+	}
+
+	id, err := projectid.Resolve(projectDir, dataDir)
+	if err != nil {
+		var invErr *projectid.InvalidZarahIDError
+		if errors.As(err, &invErr) {
+			return "", "", exitUsage, err
+		}
+		return "", "", exitRuntime, err
+	}
+	return id.RepoID, id.RemoteURL, exitOK, nil
+}
+
+func writeIndentedJSON(w io.Writer, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(w, string(data))
+	return err
+}
+
+func runState(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
+	var projectDir, repoIDFlag string
+	var globalFlag, asJSON bool
+
+	fs := flag.NewFlagSet("state", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
+	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
+	fs.BoolVar(&globalFlag, "global", false, "read global cross-project state (_global)")
+	fs.BoolVar(&asJSON, "json", false, "output state as JSON")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: zarah state [--project <dir>] [--repo-id <id>] [--global] [--json]")
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah state: %v\n", err)
+		return exitUsage
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "zarah state: unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+
+	cfg, err := loadConfig(global)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah state: %v\n", err)
+		return exitUsage
+	}
+
+	repoID, _, code, err := resolveRepoScope(projectDir, repoIDFlag, globalFlag, cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah state: %v\n", err)
+		return code
+	}
+
+	store := newStoreFromConfig(cfg)
+	raw, err := os.ReadFile(store.StatePath(repoID))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if asJSON {
+				if err := writeIndentedJSON(stdout, stateJSONOutput{RepoID: repoID, Exists: false}); err != nil {
+					fmt.Fprintf(stderr, "zarah state: encode json: %v\n", err)
+					return exitRuntime
+				}
+			}
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah state: %v\n", err)
+		return exitRuntime
+	}
+
+	if asJSON {
+		doc, err := memory.ParseState(raw)
+		if err != nil {
+			fmt.Fprintf(stderr, "zarah state: %v\n", err)
+			return exitRuntime
+		}
+		out := stateJSONOutput{
+			RepoID:        repoID,
+			Exists:        true,
+			Revision:      doc.Frontmatter.Revision,
+			TokenEstimate: doc.Frontmatter.TokenEstimate,
+			UpdatedAt:     doc.Frontmatter.UpdatedAt,
+			StateMarkdown: string(raw),
+		}
+		if err := writeIndentedJSON(stdout, out); err != nil {
+			fmt.Fprintf(stderr, "zarah state: encode json: %v\n", err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	if _, err := stdout.Write(raw); err != nil {
+		fmt.Fprintf(stderr, "zarah state: %v\n", err)
+		return exitRuntime
+	}
+	return exitOK
+}
+
+func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	var eventType, supersedes, projectDir, repoIDFlag string
+	var tags stringSliceFlag
+	var force, globalFlag, asJSON bool
+
+	fs := flag.NewFlagSet("append", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&eventType, "type", "", "event type (DECISION|WIP|NEXT|DEAD_END)")
+	fs.Var(&tags, "tag", "event tag (repeatable)")
+	fs.StringVar(&supersedes, "supersedes", "", "event UUIDv7 replaced by this event")
+	fs.BoolVar(&force, "force", false, "write event even if deduplicated")
+	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
+	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
+	fs.BoolVar(&globalFlag, "global", false, "write global cross-project state (_global)")
+	fs.BoolVar(&asJSON, "json", false, "output result as JSON")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: zarah append --type <DECISION|WIP|NEXT|DEAD_END> [--tag <t> ...] [--supersedes <id>] [--force] [--project <dir>] [--repo-id <id>] [--global] [--json] <content|->")
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah append: %v\n", err)
+		return exitUsage
+	}
+	if strings.TrimSpace(eventType) == "" {
+		fmt.Fprintln(stderr, "zarah append: --type is required")
+		return exitUsage
+	}
+	if fs.NArg() == 0 {
+		fmt.Fprintln(stderr, "zarah append: event content is required")
+		return exitUsage
+	}
+
+	var content string
+	if fs.NArg() == 1 && fs.Arg(0) == "-" {
+		if stdin != nil {
+			b, err := io.ReadAll(stdin)
+			if err != nil {
+				fmt.Fprintf(stderr, "zarah append: read stdin: %v\n", err)
+				return exitRuntime
+			}
+			content = string(b)
+		}
+	} else {
+		content = strings.Join(fs.Args(), " ")
+	}
+
+	cfg, err := loadConfig(global)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah append: %v\n", err)
+		return exitUsage
+	}
+
+	repoID, remoteURL, code, err := resolveRepoScope(projectDir, repoIDFlag, globalFlag, cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah append: %v\n", err)
+		return code
+	}
+
+	res, err := newStoreFromConfig(cfg).Append(memory.AppendRequest{
+		RepoID:     repoID,
+		RemoteURL:  remoteURL,
+		Type:       memory.EventType(eventType),
+		Content:    content,
+		Tags:       tags,
+		Supersedes: supersedes,
+		MachineID:  cfg.MachineID,
+		Force:      force,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah append: %v\n", err)
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return exitUsage
+		}
+		return exitRuntime
+	}
+
+	if asJSON {
+		if err := writeIndentedJSON(stdout, res); err != nil {
+			fmt.Fprintf(stderr, "zarah append: encode json: %v\n", err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	if res.Deduplicated {
+		fmt.Fprintf(stdout, "deduplicated -> %s (rev=%d, tokens=%d)\n", res.MatchedID, res.Revision, res.Compaction.TokenEstimate)
+	} else {
+		fmt.Fprintf(stdout, "appended %s (rev=%d, tokens=%d)\n", res.Event.ID.String(), res.Revision, res.Compaction.TokenEstimate)
+	}
+	return exitOK
+}

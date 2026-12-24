@@ -1,6 +1,6 @@
 # 004 — Markdown store and compaction
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `003`
 
 ## Goal
@@ -318,4 +318,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 004.4 Implement deterministic deduplication — add `zarah/internal/memory/dedup.go` and `dedup_test.go` for canonicalization, SHA-256 hash, tokenization, Jaccard similarity, and `Supersedes` handling; verify tests pass.
 - [x] 004.5 Implement compaction and pure `Reduce` — add `zarah/internal/memory/compact.go`, `reduce.go`, and `compact_test.go` enforcing TTL expiration, FIFO caps, hard 1,500-token ceiling, and order-independent reduction; verify tests pass.
 - [x] 004.6 Implement locked store and atomic I/O — add `zarah/internal/memory/store.go` and `store_test.go` covering `flock`, atomic `state.md` writes, `Append`, `AppendExactEvent`, `LoadAllEvents`, and `CompactProject`; verify `TestConcurrentAppendsNoCorruption` passes.
-- [ ] 004.7 Wire `zarah state` and `zarah append` CLI commands — register `state` and `append` in `zarah/internal/cli/` with CLI tests; verify append → state → dedup checkpoint passes.
+- [x] 004.7 Wire `zarah state` and `zarah append` CLI commands — register `state` and `append` in `zarah/internal/cli/` with CLI tests; verify append → state → dedup checkpoint passes.

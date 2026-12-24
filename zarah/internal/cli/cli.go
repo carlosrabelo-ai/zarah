@@ -63,7 +63,7 @@ func printUsage(w io.Writer) {
 }
 
 // Run parses global flags and dispatches the selected subcommand, returning a process exit code.
-func Run(args []string, _ io.Reader, stdout, stderr io.Writer, version string) int {
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	if version == "" {
 		version = "dev"
 	}
@@ -107,6 +107,10 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer, version string) i
 		return exitOK
 	case "id":
 		return runID(opts, rest[1:], stdout, stderr)
+	case "state":
+		return runState(opts, rest[1:], stdout, stderr)
+	case "append":
+		return runAppend(opts, rest[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
