@@ -39,8 +39,19 @@ func openSQLite(dbPath string) (*sql.DB, error) {
 	return db, nil
 }
 
-func probeDB(ctx context.Context, db *sql.DB) error {
-	if err := applyPragmas(ctx, db); err != nil {
+func isBusyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_busy") ||
+		strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "sqlite: busy")
+}
+
+func probeDBWithTimeout(ctx context.Context, db *sql.DB, busyTimeoutMS int) error {
+	if err := applyPragmasWithTimeout(ctx, db, busyTimeoutMS); err != nil {
 		return err
 	}
 	var check string
@@ -76,8 +87,13 @@ func removeDBFiles(dbPath string) {
 
 // Open opens or creates <data-dir>/index.db. If the database is missing,
 // corrupt, unreadable, or has a mismatched schema_version, it is automatically
-// recreated and returned with needsRebuild=true.
+// recreated and returned with needsRebuild=true. Transient SQLITE_BUSY errors
+// return an error without deleting the active database.
 func Open(dataDir string) (*Index, bool, error) {
+	return openWithBusyTimeout(dataDir, 5000)
+}
+
+func openWithBusyTimeout(dataDir string, busyTimeoutMS int) (*Index, bool, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, false, fmt.Errorf("create data dir %s: %w", dataDir, err)
 	}
@@ -96,8 +112,11 @@ func Open(dataDir string) (*Index, bool, error) {
 
 	needsRebuild := false
 	if existed {
-		if err := probeDB(ctx, db); err != nil {
+		if err := probeDBWithTimeout(ctx, db, busyTimeoutMS); err != nil {
 			_ = db.Close()
+			if isBusyError(err) {
+				return nil, false, fmt.Errorf("index database busy: %w", err)
+			}
 			removeDBFiles(dbPath)
 			db, err = openSQLite(dbPath)
 			if err != nil {
@@ -190,13 +209,13 @@ func (idx *Index) UpsertEvent(ctx context.Context, ev memory.Event, sourcePath s
 		return fmt.Errorf("check applied_events for %s: %w", idStr, err)
 	}
 
-	if err := insertLogEventTx(ctx, tx, ev, idx.normalizeSourcePath(sourcePath)); err != nil {
+	if err := insertLogEventTx(ctx, tx, ev, idx.normalizeSourcePath(sourcePath), true); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func insertLogEventTx(ctx context.Context, tx *sql.Tx, ev memory.Event, relPath string) error {
+func insertLogEventTx(ctx context.Context, tx *sql.Tx, ev memory.Event, relPath string, deleteExisting bool) error {
 	idStr := ev.ID.String()
 	hash := ev.ContentHash
 	if hash == "" {
@@ -204,8 +223,10 @@ func insertLogEventTx(ctx context.Context, tx *sql.Tx, ev memory.Event, relPath 
 	}
 	ts := ev.Timestamp.UTC().Format(time.RFC3339)
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM events_fts WHERE event_id = ?;`, idStr); err != nil {
-		return fmt.Errorf("delete existing fts row for %s: %w", idStr, err)
+	if deleteExisting {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM events_fts WHERE event_id = ?;`, idStr); err != nil {
+			return fmt.Errorf("delete existing fts row for %s: %w", idStr, err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO applied_events (event_id, repo_id, event_type, timestamp, machine_id, content_hash, source_path)

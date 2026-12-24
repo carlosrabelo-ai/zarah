@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -15,9 +16,9 @@ const (
 )
 
 var pragmas = []string{
+	"PRAGMA busy_timeout = 5000;",
 	"PRAGMA journal_mode = WAL;",
 	"PRAGMA synchronous = NORMAL;",
-	"PRAGMA busy_timeout = 5000;",
 	"PRAGMA temp_store = MEMORY;",
 	"PRAGMA foreign_keys = ON;",
 }
@@ -57,7 +58,14 @@ var schemaDDL = []string{
 }
 
 func applyPragmas(ctx context.Context, db *sql.DB) error {
+	return applyPragmasWithTimeout(ctx, db, 5000)
+}
+
+func applyPragmasWithTimeout(ctx context.Context, db *sql.DB, busyTimeoutMS int) error {
 	for _, stmt := range pragmas {
+		if strings.HasPrefix(stmt, "PRAGMA busy_timeout") && busyTimeoutMS >= 0 {
+			stmt = fmt.Sprintf("PRAGMA busy_timeout = %d;", busyTimeoutMS)
+		}
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("apply pragma %q: %w", stmt, err)
 		}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
 )
 
@@ -48,12 +49,25 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 	defer stop()
 
 	store := newStoreFromConfig(cfg)
+	idx, needsRebuild, err := index.Open(cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah mcp: warning: open index: %v\n", err)
+	} else {
+		defer idx.Close()
+		if needsRebuild {
+			if _, rErr := idx.RebuildAll(ctx); rErr != nil {
+				fmt.Fprintf(stderr, "zarah mcp: warning: rebuild index: %v\n", rErr)
+			}
+		}
+	}
+
 	srv := mcp.NewServer(mcp.Options{
 		Version:        version,
 		DataDir:        cfg.DataDir,
 		DefaultProject: projectDir,
 		MachineID:      cfg.MachineID,
 		Store:          store,
+		Index:          idx,
 		OnAppend:       makeSpoolOnAppend(cfg),
 		Stderr:         stderr,
 	})

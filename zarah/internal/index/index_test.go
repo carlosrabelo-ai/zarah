@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -477,5 +478,288 @@ func TestSearchFiltersByRepoAndTypeAndBM25Ranking(t *testing.T) {
 		if err != nil || len(empty) != 0 {
 			t.Fatalf("expected empty result for %q, got %+v err=%v", q, empty, err)
 		}
+	}
+}
+
+func TestPragmasBusyTimeoutFirst(t *testing.T) {
+	if len(pragmas) < 2 {
+		t.Fatalf("expected at least 2 pragmas, got %v", pragmas)
+	}
+	if pragmas[0] != "PRAGMA busy_timeout = 5000;" {
+		t.Fatalf("first pragma = %q, want PRAGMA busy_timeout = 5000;", pragmas[0])
+	}
+	if pragmas[1] != "PRAGMA journal_mode = WAL;" {
+		t.Fatalf("second pragma = %q, want PRAGMA journal_mode = WAL;", pragmas[1])
+	}
+}
+
+func TestOpenBusyDoesNotDeleteDB(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	res, err := store.Append(memory.AppendRequest{
+		RepoID:    "demo-000000000010",
+		Type:      memory.EventDecision,
+		Content:   "Persist busy index database safely",
+		MachineID: "m1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, _, err := Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.RebuildAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = idx.Close()
+
+	dbPath := filepath.Join(dataDir, DBFileName)
+	locker, err := sql.Open(DriverName, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locker.Close()
+	locker.SetMaxOpenConns(1)
+	if _, err := locker.ExecContext(ctx, `PRAGMA locking_mode = EXCLUSIVE;`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := locker.ExecContext(ctx, `BEGIN EXCLUSIVE;`); err != nil {
+		t.Fatal(err)
+	}
+	// Trigger a write so SQLite holds the exclusive lock on the file.
+	if _, err := locker.ExecContext(ctx, `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('lock_probe', '1');`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, busyErr := openWithBusyTimeout(dataDir, 50)
+	if busyErr == nil || !isBusyError(busyErr) {
+		_, _ = locker.ExecContext(ctx, `ROLLBACK;`)
+		t.Fatalf("expected busy error without deleting db, got %v", busyErr)
+	}
+	if _, statErr := os.Stat(dbPath); statErr != nil {
+		_, _ = locker.ExecContext(ctx, `ROLLBACK;`)
+		t.Fatalf("index.db must not be deleted on SQLITE_BUSY: %v", statErr)
+	}
+	if _, err := locker.ExecContext(ctx, `ROLLBACK;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = locker.Close()
+
+	reopened, needsRebuild, err := Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open after rollback failed: %v", err)
+	}
+	defer reopened.Close()
+	if needsRebuild {
+		t.Fatalf("expected needsRebuild=false after transient busy error")
+	}
+	has, err := reopened.HasEvent(ctx, res.Event.ID.String())
+	if err != nil || !has {
+		t.Fatalf("expected event %s preserved after busy error: has=%v err=%v", res.Event.ID, has, err)
+	}
+	if hasMissing, err := reopened.HasEvent(ctx, "0194b8c2-7f1a-7000-8000-000000000000"); err != nil || hasMissing {
+		t.Fatalf("expected missing event false: has=%v err=%v", hasMissing, err)
+	}
+}
+
+func TestOpenRecoversOnSchemaMismatchAndMissingTable(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		mutate string
+	}{
+		{"schema mismatch", `UPDATE schema_meta SET value = '999' WHERE key = 'schema_version';`},
+		{"missing events_fts", `DROP TABLE events_fts;`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			idx, _, err := Open(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = idx.Close()
+
+			db, err := sql.Open(DriverName, filepath.Join(dataDir, DBFileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(ctx, tc.mutate); err != nil {
+				_ = db.Close()
+				t.Fatal(err)
+			}
+			_ = db.Close()
+
+			reopened, needsRebuild, err := Open(dataDir)
+			if err != nil {
+				t.Fatalf("Open recovery failed: %v", err)
+			}
+			defer reopened.Close()
+			if !needsRebuild || !reopened.NeedsRebuild() {
+				t.Fatalf("expected needsRebuild=true for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestUpsertStateFile(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	repoA := "repoa-000000000001"
+	repoB := "repob-000000000002"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	resB, err := store.Append(memory.AppendRequest{
+		RepoID:    repoB,
+		Type:      memory.EventDecision,
+		Content:   "Unrelated repoB decision keyword zebra",
+		MachineID: "m1",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idx, _, err := Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idx.Close()
+	if _, err := idx.RebuildAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := idx.UpsertStateFile(ctx, "../bad"); err == nil {
+		t.Fatalf("expected error for invalid repo_id")
+	}
+
+	// Write state.md for repoA with a state-only item (no log event) and an applied item.
+	stateOnlyID, _ := uuidv7.New()
+	docA := memory.StateDoc{
+		Frontmatter: memory.StateFrontmatter{
+			SchemaVersion: memory.SchemaVersion,
+			RepoID:        repoA,
+			UpdatedAt:     now.Format(time.RFC3339),
+			Revision:      1,
+			TokenBudget:   1500,
+		},
+		Decisions: []memory.StateItem{
+			{
+				ID:          stateOnlyID.String(),
+				Timestamp:   now.Format(time.RFC3339),
+				Type:        memory.EventDecision,
+				Content:     "State-only repoA item keyword flamingo",
+				ContentHash: memory.ComputeContentHash(memory.EventDecision, "State-only repoA item keyword flamingo"),
+			},
+			{
+				ID:          resB.Event.ID.String(),
+				Timestamp:   now.Format(time.RFC3339),
+				Type:        memory.EventDecision,
+				Content:     "Already applied event should be skipped",
+				ContentHash: resB.Event.ContentHash,
+			},
+		},
+	}
+	if _, err := store.WriteStateAtomic(docA); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := idx.UpsertStateFile(ctx, repoA); err != nil {
+		t.Fatalf("UpsertStateFile create failed: %v", err)
+	}
+	hits, err := idx.Search(ctx, SearchRequest{Query: "flamingo", RepoID: repoA})
+	if err != nil || len(hits) != 1 || hits[0].EventID != stateOnlyID.String() {
+		t.Fatalf("expected flamingo hit for repoA, got %+v err=%v", hits, err)
+	}
+
+	// Update state.md content.
+	docA.Decisions[0].Content = "Updated repoA item keyword giraffe"
+	docA.Decisions[0].ContentHash = memory.ComputeContentHash(memory.EventDecision, docA.Decisions[0].Content)
+	if _, err := store.WriteStateAtomic(docA); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.UpsertStateFile(ctx, repoA); err != nil {
+		t.Fatalf("UpsertStateFile update failed: %v", err)
+	}
+	if old, _ := idx.Search(ctx, SearchRequest{Query: "flamingo", RepoID: repoA}); len(old) != 0 {
+		t.Fatalf("expected old flamingo hit removed, got %+v", old)
+	}
+	if upd, _ := idx.Search(ctx, SearchRequest{Query: "giraffe", RepoID: repoA}); len(upd) != 1 {
+		t.Fatalf("expected updated giraffe hit, got %+v", upd)
+	}
+
+	// Delete state.md for repoA and confirm repoB remains untouched.
+	if err := os.Remove(store.StatePath(repoA)); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.UpsertStateFile(ctx, repoA); err != nil {
+		t.Fatalf("UpsertStateFile delete failed: %v", err)
+	}
+	if afterDel, _ := idx.Search(ctx, SearchRequest{Query: "giraffe", RepoID: repoA}); len(afterDel) != 0 {
+		t.Fatalf("expected giraffe hit removed after state.md deletion, got %+v", afterDel)
+	}
+	if bHits, err := idx.Search(ctx, SearchRequest{Query: "zebra", RepoID: repoB}); err != nil || len(bHits) != 1 {
+		t.Fatalf("expected repoB untouched, got %+v err=%v", bHits, err)
+	}
+}
+
+func TestRebuildAllNoPerRowDeleteAndHelpers(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+	repoID := "bulk-000000000001"
+	day1 := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	r1, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Bulk rebuild alpha token",
+		MachineID: "m1",
+		Now:       day1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventNext,
+		Content:   "Bulk rebuild beta token",
+		MachineID: "m1",
+		Now:       day2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Duplicate r1.Event into day2 log to verify RebuildAll deduplicates without per-row delete.
+	if err := memory.AppendLogEntry(store.LogPathForTime(repoID, day2), r1.Event); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, _, err := Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := idx.RebuildAll(ctx)
+	if err != nil {
+		t.Fatalf("RebuildAll failed: %v", err)
+	}
+	if stats.EventsCount != 2 {
+		t.Fatalf("EventsCount = %d, want 2", stats.EventsCount)
+	}
+	if got := idx.normalizeSourcePath(""); got != "" {
+		t.Fatalf("normalizeSourcePath empty = %q", got)
+	}
+	if got := idx.normalizeSourcePath("/outside/file.md"); got != "/outside/file.md" {
+		t.Fatalf("normalizeSourcePath outside = %q", got)
+	}
+	_ = idx.Close()
+
+	var nilIdx *Index
+	if err := nilIdx.Close(); err != nil {
+		t.Fatalf("nil Close error: %v", err)
 	}
 }

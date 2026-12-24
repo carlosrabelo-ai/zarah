@@ -24,6 +24,7 @@ func TestMCPCommandPipeSmoke(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_append","arguments":{"type":"DECISION","content":"Use pure Go MCP stdio server"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"memory_get_state","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"memory_search","arguments":{"query":"stdio"}}}`,
 	}, "\n") + "\n"
 
 	var stdout, stderr bytes.Buffer
@@ -36,8 +37,8 @@ func TestMCPCommandPipeSmoke(t *testing.T) {
 	}
 
 	rawLines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
-	if len(rawLines) != 4 {
-		t.Fatalf("expected 4 JSON-RPC responses, got %d:\n%s", len(rawLines), stdout.String())
+	if len(rawLines) != 5 {
+		t.Fatalf("expected 5 JSON-RPC responses, got %d:\n%s", len(rawLines), stdout.String())
 	}
 
 	for i, line := range rawLines {
@@ -52,6 +53,9 @@ func TestMCPCommandPipeSmoke(t *testing.T) {
 
 	if !strings.Contains(rawLines[3], "Use pure Go MCP stdio server") {
 		t.Fatalf("expected memory_get_state response to include appended event, got %s", rawLines[3])
+	}
+	if !strings.Contains(rawLines[4], `"total\":1`) || !strings.Contains(rawLines[4], "[stdio]") {
+		t.Fatalf("expected memory_search response to reuse shared index and find appended event, got %s", rawLines[4])
 	}
 }
 

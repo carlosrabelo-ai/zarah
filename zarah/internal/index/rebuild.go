@@ -118,13 +118,20 @@ func upsertIndexedFileTx(ctx context.Context, tx *sql.Tx, f diskFile) error {
 	return nil
 }
 
-func indexLogFileTx(ctx context.Context, tx *sql.Tx, f diskFile) error {
+func indexLogFileTx(ctx context.Context, tx *sql.Tx, f diskFile, deleteExisting bool, seen map[string]struct{}) error {
 	events, err := memory.ParseLogFile(f.data, f.repoID)
 	if err != nil {
 		return fmt.Errorf("parse log file %s: %w", f.relPath, err)
 	}
 	for _, ev := range events {
-		if err := insertLogEventTx(ctx, tx, ev, f.relPath); err != nil {
+		if seen != nil {
+			idStr := ev.ID.String()
+			if _, dup := seen[idStr]; dup {
+				continue
+			}
+			seen[idStr] = struct{}{}
+		}
+		if err := insertLogEventTx(ctx, tx, ev, f.relPath, deleteExisting); err != nil {
 			return err
 		}
 	}
@@ -200,9 +207,10 @@ func (idx *Index) RebuildAll(ctx context.Context) (RebuildStats, error) {
 		}
 	}
 
+	seen := make(map[string]struct{})
 	for _, f := range files {
 		if f.kind == "log" {
-			err = indexLogFileTx(ctx, tx, f)
+			err = indexLogFileTx(ctx, tx, f, false, seen)
 		} else {
 			err = indexStateFileTx(ctx, tx, f)
 		}
@@ -308,7 +316,7 @@ func (idx *Index) SyncIncremental(ctx context.Context) (RebuildStats, error) {
 			}
 			dirtyStateRepos[f.repoID] = true
 		}
-		if err := indexLogFileTx(ctx, tx, f); err != nil {
+		if err := indexLogFileTx(ctx, tx, f, true, nil); err != nil {
 			return RebuildStats{}, err
 		}
 		stats.FilesIndexed++
@@ -342,4 +350,43 @@ func (idx *Index) SyncIncremental(ctx context.Context) (RebuildStats, error) {
 	}
 	stats.EventsCount = count
 	return stats, nil
+}
+
+// UpsertStateFile re-indexes only projects/<repoID>/state.md without scanning
+// unrelated repositories on disk.
+func (idx *Index) UpsertStateFile(ctx context.Context, repoID string) error {
+	if !projectid.IsValidRepoID(repoID) {
+		return fmt.Errorf("invalid repo_id %q", repoID)
+	}
+	statePath := filepath.Join(idx.dataDir, "projects", repoID, "state.md")
+	relPath := filepath.ToSlash(filepath.Join("projects", repoID, "state.md"))
+
+	tx, err := idx.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin upsert state tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM events_fts WHERE repo_id = ? AND source_kind = 'state';`, repoID); err != nil {
+		return fmt.Errorf("clear state fts rows for %s: %w", repoID, err)
+	}
+
+	if _, err := os.Stat(statePath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if _, dErr := tx.ExecContext(ctx, `DELETE FROM indexed_files WHERE path = ?;`, relPath); dErr != nil {
+				return fmt.Errorf("delete indexed_files %s: %w", relPath, dErr)
+			}
+			return tx.Commit()
+		}
+		return fmt.Errorf("stat state file %s: %w", statePath, err)
+	}
+
+	df, err := readDiskFile(idx.dataDir, statePath, repoID, "state")
+	if err != nil {
+		return err
+	}
+	if err := indexStateFileTx(ctx, tx, df); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
