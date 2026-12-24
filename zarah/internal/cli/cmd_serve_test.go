@@ -2,8 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/server"
+	"github.com/carlosrabelo/zarah/zarah/internal/web"
 )
 
 func TestServeCommandValidation(t *testing.T) {
@@ -39,6 +44,38 @@ func TestServeCommandValidation(t *testing.T) {
 		rc := Run([]string{"--data-dir", dataDir, "serve", "--commit-interval", "-5"}, nil, &out, &errBuf, "test")
 		if rc != exitUsage {
 			t.Fatalf("rc=%d, want 2 (stderr=%s)", rc, errBuf.String())
+		}
+	})
+
+	t.Run("help mentions --web flag", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		rc := Run([]string{"serve", "--help"}, nil, &out, &errBuf, "test")
+		if rc != exitOK || !strings.Contains(out.String(), "--web") {
+			t.Fatalf("help rc=%d out=%q", rc, out.String())
+		}
+	})
+
+	t.Run("mounted web console redirects 303 and unmounted returns 404", func(t *testing.T) {
+		tok := "0123456789abcdef0123456789abcdef"
+		s1, err := server.NewServer(server.Options{Listen: "127.0.0.1:7842", Token: tok, DataDir: dataDir})
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/", nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("without --web expected 404, got %d", rec.Code)
+		}
+
+		wh, err := web.NewHandler(web.Options{DataDir: dataDir, Token: tok, Version: "test"})
+		if err != nil {
+			t.Fatalf("web.NewHandler: %v", err)
+		}
+		s1.MountHandler("/web/", wh)
+		rec = httptest.NewRecorder()
+		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/", nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/login" {
+			t.Fatalf("with --web expected 303 /web/login, got %d %q", rec.Code, rec.Header().Get("Location"))
 		}
 	})
 }

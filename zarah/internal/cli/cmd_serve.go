@@ -15,12 +15,13 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/gitrepo"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/server"
+	"github.com/carlosrabelo/zarah/zarah/internal/web"
 )
 
 func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
 	var listen, dataDirFlag, tokenEnv string
 	var commitInterval int
-	var noGit bool
+	var noGit, webFlag bool
 
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -29,10 +30,11 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 	fs.StringVar(&tokenEnv, "token-env", "ZARAH_SERVER_TOKEN", "environment variable holding bearer token")
 	fs.IntVar(&commitInterval, "commit-interval", 0, "git auto-commit debounce interval in seconds")
 	fs.BoolVar(&noGit, "no-git", false, "disable git auto-commit")
+	fs.BoolVar(&webFlag, "web", false, "enable embedded read-only web console at /web/")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah serve [--listen <host:port>] [--data-dir <dir>] [--token-env <VAR>] [--commit-interval <sec>] [--no-git]")
+			fmt.Fprintln(stdout, "Usage: zarah serve [--listen <host:port>] [--data-dir <dir>] [--token-env <VAR>] [--commit-interval <sec>] [--no-git] [--web]")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah serve: %v\n", err)
@@ -118,12 +120,13 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 		}()
 	}
 
+	store := newStoreFromConfig(cfg)
 	srv, err := server.NewServer(server.Options{
 		Listen:       validatedAddr,
 		Token:        token,
 		Version:      version,
 		DataDir:      cfg.DataDir,
-		Store:        newStoreFromConfig(cfg),
+		Store:        store,
 		Index:        idx,
 		CommitWorker: cw,
 		AutoCommit:   autoCommit,
@@ -132,6 +135,21 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
+	}
+
+	if webFlag || cfg.Server.WebEnabled {
+		webHandler, err := web.NewHandler(web.Options{
+			DataDir: cfg.DataDir,
+			Token:   token,
+			Version: version,
+			Store:   store,
+			Index:   idx,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "zarah serve: init web console: %v\n", err)
+			return exitRuntime
+		}
+		srv.MountHandler("/web/", webHandler)
 	}
 
 	fmt.Fprintf(stderr, "zarah serve listening on http://%s\n", validatedAddr)

@@ -1,6 +1,6 @@
 # 013 — Web console
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 005, 010, 012`
 
 ## Goal
@@ -106,4 +106,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 013.1 Implement HMAC session auth and security headers — add `zarah/internal/web/auth.go` (`/web/login`, `/web/logout`, cookie signing/verification, CSP headers) and auth tests; verify tests pass.
 - [x] 013.2 Implement embedded templates and read-only views — add `templates/*.html`, `static/style.css`, and `zarah/internal/web/web.go` covering dashboard, project view, handoff card, and log view with traversal tests; verify tests pass.
 - [x] 013.3 Implement Web FTS5 search view and XSS test — add `/web/search` handler and template plus `TestXSSPayloadAutoEscapedAndCSPHeader` and `TestSearchPageRendersFTSHits` in `web_test.go`; verify `go test -v ./zarah/internal/web/...` passes.
-- [ ] 013.4 Wire `--web` flag into `zarah serve` — mount `web.NewHandler` at `/web/` via `server.MountHandler` in `zarah/internal/cli/` when `--web` or `server.web_enabled` is set; verify CLI checkpoint passes.
+- [x] 013.4 Wire `--web` flag into `zarah serve` — mount `web.NewHandler` at `/web/` via `server.MountHandler` in `zarah/internal/cli/` when `--web` or `server.web_enabled` is set; verify CLI checkpoint passes.
