@@ -37,7 +37,7 @@ Gates:
 | --- | --- | --- | --- |
 | 000 | `done` | none | [Constitution](000-constitution.md) |
 | 001 | `done` | 000 | [Foundation](001-foundation.md) |
-| 002 | `draft` | 001 | [Test infrastructure](002-test-infrastructure.md) |
+| 002 | `implementing` | 001 | [Test infrastructure](002-test-infrastructure.md) |
 | 003 | `draft` | 001, 002 | [Project identity and UUIDv7](003-project-identity-and-uuidv7.md) |
 | 004 | `draft` | 003 | [Markdown store and compaction](004-markdown-store-and-compaction.md) |
 | 005 | `draft` | 004 | [SQLite FTS5 search index](005-sqlite-fts5-search-index.md) |

@@ -1,6 +1,6 @@
 # 002 — Test infrastructure
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `001`
 
 ## Goal
@@ -127,7 +127,7 @@ Shared non-Go test fixtures used by `003`..`013` live under `testdata/` (with `.
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 002.1 Create core build, test, and clean scripts — add executable `.make/build.sh`, `.make/build-linux.sh`, `.make/test.sh`, and `.make/clean.sh`; verify `bash -n .make/*.sh` and running `./.make/build.sh` produces `target/debug/zarah`.
+- [x] 002.1 Create core build, test, and clean scripts — add executable `.make/build.sh`, `.make/build-linux.sh`, `.make/test.sh`, and `.make/clean.sh`; verify `bash -n .make/*.sh` and running `./.make/build.sh` produces `target/debug/zarah`.
 - [ ] 002.2 Create user-local install and uninstall scripts — add executable `.make/install.sh` and `.make/uninstall.sh` handling `PREFIX`, `SUDO_USER`, and missing-binary hints; verify `bash -n` and round-trip with a temp `PREFIX` after `./.make/build-linux.sh`.
 - [ ] 002.3 Create Debian packaging scripts — add executable `.make/package.sh`, `.make/install-system.sh`, and `.make/uninstall-system.sh` staging `/usr/bin/zarah` into `dist/zarah_<version>_<arch>.deb`; verify `bash -n` and `dpkg-deb -c dist/zarah_*.deb` lists `./usr/bin/zarah`.
 - [ ] 002.4 Add root `Makefile` and verify harness — create canonical root `Makefile` with mandatory opening lines, single alphabetical `.PHONY`, `grep+awk` `help`, and `quality: fmt lint test`; verify `make help`, `make build`, `make build-linux`, `make quality`, `make package`, and `make clean` all pass.
