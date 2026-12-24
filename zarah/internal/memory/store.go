@@ -72,6 +72,10 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 	if err != nil {
 		return AppendResult{}, err
 	}
+	machineID, err := NormalizeMachineID(req.MachineID)
+	if err != nil {
+		return AppendResult{}, err
+	}
 	now := req.Now.UTC()
 	if req.Now.IsZero() {
 		now = time.Now().UTC()
@@ -88,7 +92,7 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 		Content:     content,
 		Tags:        tags,
 		Timestamp:   now,
-		MachineID:   req.MachineID,
+		MachineID:   machineID,
 		ContentHash: ComputeContentHash(req.Type, content),
 		Supersedes:  req.Supersedes,
 	}
@@ -126,7 +130,6 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 				Content:     collapseSingleLine(ev.Content),
 				Tags:        ev.Tags,
 				ContentHash: ev.ContentHash,
-				LastSeen:    evTS,
 			})
 		}
 
@@ -135,8 +138,7 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 			return err
 		}
 
-		doc.Frontmatter.Revision++
-		report := Compact(&doc, now, s.cfg)
+		report := CompactAtRevision(&doc, doc.Frontmatter.Revision+1, now, s.cfg)
 		if _, err := s.WriteStateAtomic(doc); err != nil {
 			return err
 		}
@@ -201,9 +203,14 @@ func (s *Store) AppendExactEvent(ev Event, remoteURL string, now time.Time) (boo
 	if err := ValidateSupersedes(ev.Supersedes); err != nil {
 		return false, CompactionReport{}, err
 	}
+	machineID, err := NormalizeMachineID(ev.MachineID)
+	if err != nil {
+		return false, CompactionReport{}, err
+	}
 
 	ev.Content = content
 	ev.Tags = tags
+	ev.MachineID = machineID
 	ev.Timestamp = ev.Timestamp.UTC()
 	if ev.ContentHash == "" {
 		ev.ContentHash = ComputeContentHash(ev.Type, ev.Content)
@@ -232,17 +239,15 @@ func (s *Store) AppendExactEvent(ev Event, remoteURL string, now time.Time) (boo
 			return nil
 		}
 
+		if err := AppendLogEntry(logPath, ev); err != nil {
+			return err
+		}
 		if isDup, _ := ApplyEventToState(&doc, ev, s.dedupThreshold); isDup {
-			deduped = true
 			report = CompactionReport{TokenEstimate: doc.Frontmatter.TokenEstimate}
 			return nil
 		}
 
-		if err := AppendLogEntry(logPath, ev); err != nil {
-			return err
-		}
-		doc.Frontmatter.Revision++
-		report = Compact(&doc, now, s.cfg)
+		report = CompactAtRevision(&doc, doc.Frontmatter.Revision+1, now, s.cfg)
 		if _, err := s.WriteStateAtomic(doc); err != nil {
 			return err
 		}

@@ -76,9 +76,6 @@ func TestStateRoundTrip(t *testing.T) {
 	if parsed.DeadEnds[0].Type != EventDeadEnd {
 		t.Fatalf("expected FAILED to parse as DEAD_END, got %q", parsed.DeadEnds[0].Type)
 	}
-	if parsed.Decisions[0].LastSeen != parsed.Decisions[0].Timestamp {
-		t.Fatalf("expected LastSeen to default to Timestamp")
-	}
 	if parsed.Decisions[0].ContentHash != ComputeContentHash(EventDecision, parsed.Decisions[0].Content) {
 		t.Fatalf("unexpected ContentHash: %q", parsed.Decisions[0].ContentHash)
 	}
@@ -170,6 +167,54 @@ func TestParseStateRejectsInvalidInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := ParseState([]byte(tc.data)); err == nil {
 				t.Fatalf("expected error for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestParseStateStrictTrailingTags(t *testing.T) {
+	cases := []struct {
+		name        string
+		line        string
+		wantContent string
+		wantTags    []string
+	}{
+		{
+			name:        "valid tags extracted",
+			line:        "- [2026-12-23T15:30:00Z] [DECISION] (id:0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f) Use Go [tags:go,sqlite]\n",
+			wantContent: "Use Go",
+			wantTags:    []string{"go", "sqlite"},
+		},
+		{
+			name:        "invalid leading dash tag kept in content",
+			line:        "- [2026-12-23T15:30:00Z] [DECISION] (id:0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f) Literal example [tags:-bad]\n",
+			wantContent: "Literal example [tags:-bad]",
+			wantTags:    nil,
+		},
+		{
+			name:        "empty tag segment kept in content",
+			line:        "- [2026-12-23T15:30:00Z] [DECISION] (id:0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f) Literal example [tags:a,,b]\n",
+			wantContent: "Literal example [tags:a,,b]",
+			wantTags:    nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "---\nschema_version: 1\n---\n\n## Active Decisions\n\n" + tc.line
+			doc, err := ParseState([]byte(raw))
+			if err != nil {
+				t.Fatalf("ParseState error: %v", err)
+			}
+			if len(doc.Decisions) != 1 {
+				t.Fatalf("expected 1 item, got %d", len(doc.Decisions))
+			}
+			got := doc.Decisions[0]
+			if got.Content != tc.wantContent {
+				t.Fatalf("content = %q, want %q", got.Content, tc.wantContent)
+			}
+			if strings.Join(got.Tags, ",") != strings.Join(tc.wantTags, ",") {
+				t.Fatalf("tags = %v, want %v", got.Tags, tc.wantTags)
 			}
 		})
 	}

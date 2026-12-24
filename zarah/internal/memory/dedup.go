@@ -135,11 +135,9 @@ func ApplyEventToState(doc *StateDoc, ev Event, threshold float64) (bool, string
 			itemHash = ComputeContentHash(item.Type, item.Content)
 		}
 		if itemHash == evHash {
-			item.LastSeen = evTS
 			return true, item.ID
 		}
 		if Jaccard(Tokenize(item.Content), evTokens) >= threshold {
-			item.LastSeen = evTS
 			return true, item.ID
 		}
 	}
@@ -151,7 +149,6 @@ func ApplyEventToState(doc *StateDoc, ev Event, threshold float64) (bool, string
 		Content:     collapseSingleLine(ev.Content),
 		Tags:        ev.Tags,
 		ContentHash: evHash,
-		LastSeen:    evTS,
 	})
 	return false, ""
 }

@@ -307,3 +307,111 @@ func TestStoreAppendDedupForceExactAndCompact(t *testing.T) {
 		t.Fatalf("unexpected post-compact state: wip/next=%d decisions=%d", len(doc.CurrentAndNext), len(doc.Decisions))
 	}
 }
+
+func TestStoreRejectsInvalidMachineID(t *testing.T) {
+	store := NewStore(t.TempDir(), DefaultCompactionConfig(), 0)
+	for _, mid := range []string{"host a", "bad\nid", "a=b", "x-->", "UPPER"} {
+		t.Run(mid, func(t *testing.T) {
+			_, err := store.Append(AppendRequest{
+				RepoID:    "zarah-555555555555",
+				Type:      EventDecision,
+				Content:   "valid content",
+				MachineID: mid,
+			})
+			var valErr *ValidationError
+			if !errors.As(err, &valErr) {
+				t.Fatalf("expected *ValidationError for machine_id %q, got %T: %v", mid, err, err)
+			}
+		})
+	}
+}
+
+func TestStoreAppendSingleRevisionIncrementOnEviction(t *testing.T) {
+	cfg := DefaultCompactionConfig()
+	cfg.MaxWIP = 1
+	store := NewStore(t.TempDir(), cfg, 0)
+	repoID := "zarah-666666666666"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	first, err := store.Append(AppendRequest{
+		RepoID:    repoID,
+		Type:      EventWIP,
+		Content:   "first distinct wip item about parser",
+		MachineID: "m1",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Revision != 1 {
+		t.Fatalf("first revision = %d, want 1", first.Revision)
+	}
+
+	second, err := store.Append(AppendRequest{
+		RepoID:    repoID,
+		Type:      EventWIP,
+		Content:   "second unrelated wip item about networking",
+		MachineID: "m1",
+		Now:       now.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.Compaction.Compacted || second.Compaction.EvictedCount != 1 {
+		t.Fatalf("expected eviction on second append, got %+v", second.Compaction)
+	}
+	if second.Revision != 2 {
+		t.Fatalf("second revision = %d, want 2 (no double increment)", second.Revision)
+	}
+}
+
+func TestAppendExactEventLogsOnLexicalMatch(t *testing.T) {
+	store := NewStore(t.TempDir(), DefaultCompactionConfig(), 0.85)
+	repoID := "zarah-777777777777"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	_, err := store.Append(AppendRequest{
+		RepoID:    repoID,
+		Type:      EventDecision,
+		Content:   "Use pure Go sqlite fts5 driver modernc for static linux builds.",
+		MachineID: "local-box",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remoteID, err := uuidv7.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deduped, _, err := store.AppendExactEvent(Event{
+		ID:        remoteID,
+		RepoID:    repoID,
+		Type:      EventDecision,
+		Content:   "Use pure Go sqlite fts5 driver modernc for static builds.",
+		Timestamp: now.Add(time.Minute),
+		MachineID: "remote-box",
+	}, "", now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("AppendExactEvent error: %v", err)
+	}
+	if deduped {
+		t.Fatalf("expected deduped=false for unseen remote event ID")
+	}
+
+	events, err := store.LoadAllEvents(repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected both events in log for server parity, got %d", len(events))
+	}
+	doc, ok, err := store.LoadState(repoID)
+	if err != nil || !ok {
+		t.Fatalf("LoadState ok=%v err=%v", ok, err)
+	}
+	if len(doc.Decisions) != 1 {
+		t.Fatalf("expected state.md to stay deduplicated with 1 decision, got %d", len(doc.Decisions))
+	}
+}

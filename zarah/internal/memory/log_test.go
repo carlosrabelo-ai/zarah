@@ -115,3 +115,54 @@ func TestParseLogFileRejectsMalformedHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestLogPreservesLiteralMarkerAndTrailingRule(t *testing.T) {
+	const repoID = "zarah-3a9f12c04e8b"
+	id1, _ := uuidv7.Parse("0194b8c5-5566-7000-8000-1a2b3c4d5e72")
+	id2, _ := uuidv7.Parse("0194b8c5-5566-7000-8000-1a2b3c4d5e73")
+
+	logPath := filepath.Join(t.TempDir(), "2026-12-24.md")
+	body1 := "Documenting format:\n<!-- zarah:event id=example -->\nLine above rule\n---"
+	ev1 := Event{
+		ID:          id1,
+		RepoID:      repoID,
+		Type:        EventDecision,
+		Content:     body1,
+		Timestamp:   time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC),
+		MachineID:   "workstation-01",
+		ContentHash: ComputeContentHash(EventDecision, body1),
+	}
+	ev2 := Event{
+		ID:          id2,
+		RepoID:      repoID,
+		Type:        EventNext,
+		Content:     "---",
+		Timestamp:   time.Date(2026, 12, 24, 10, 1, 0, 0, time.UTC),
+		MachineID:   "workstation-01",
+		ContentHash: ComputeContentHash(EventNext, "---"),
+	}
+
+	if err := AppendLogEntry(logPath, ev1); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendLogEntry(logPath, ev2); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseLogFile(raw, repoID)
+	if err != nil {
+		t.Fatalf("ParseLogFile failed: %v", err)
+	}
+	if len(parsed) != 2 {
+		t.Fatalf("expected 2 events, got %d", len(parsed))
+	}
+	if parsed[0].Content != body1 || parsed[0].ContentHash != ev1.ContentHash {
+		t.Fatalf("ev1 mismatch:\ngot:  %q (%s)\nwant: %q (%s)", parsed[0].Content, parsed[0].ContentHash, body1, ev1.ContentHash)
+	}
+	if parsed[1].Content != "---" || parsed[1].ContentHash != ev2.ContentHash {
+		t.Fatalf("ev2 mismatch:\ngot:  %q (%s)\nwant: %q (%s)", parsed[1].Content, parsed[1].ContentHash, "---", ev2.ContentHash)
+	}
+}

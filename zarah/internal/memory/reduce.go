@@ -40,6 +40,6 @@ func Reduce(repoID, remoteURL string, events []Event, now time.Time, cfg Compact
 		ApplyEventToState(&doc, ev, dedupThreshold)
 	}
 
-	Compact(&doc, now, cfg)
+	CompactAtRevision(&doc, 1, now, cfg)
 	return doc
 }

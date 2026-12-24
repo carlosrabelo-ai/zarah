@@ -127,8 +127,8 @@ func ValidateEvent(e SpoolEvent) error {
 	if _, err := time.Parse(time.RFC3339, e.Timestamp); err != nil {
 		return fmt.Errorf("invalid timestamp %q: %w", e.Timestamp, err)
 	}
-	if e.MachineID == "" || len(e.MachineID) > 64 {
-		return fmt.Errorf("invalid machine_id length %d: must be 1..64 bytes", len(e.MachineID))
+	if !memory.IsValidMachineID(e.MachineID) {
+		return fmt.Errorf("invalid machine_id %q", e.MachineID)
 	}
 	if !hashPattern.MatchString(e.ContentHash) {
 		return fmt.Errorf("invalid content_hash %q", e.ContentHash)

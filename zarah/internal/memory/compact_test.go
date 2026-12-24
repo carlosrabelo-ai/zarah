@@ -25,7 +25,6 @@ func makeItem(t *testing.T, gen *uuidv7.Generator, evType EventType, ts time.Tim
 		Type:        evType,
 		Content:     content,
 		ContentHash: ComputeContentHash(evType, content),
-		LastSeen:    ts.UTC().Format(time.RFC3339),
 	}
 }
 
@@ -290,5 +289,39 @@ func TestReduceOrderIndependence(t *testing.T) {
 		if !bytes.Equal(baselineBytes, gotBytes) {
 			t.Fatalf("permutation %d Reduce output differs:\n--- baseline ---\n%s\n--- got ---\n%s", i, baselineBytes, gotBytes)
 		}
+	}
+}
+
+func TestCompactAtRevisionCrossingNineToTen(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	gen := uuidv7.NewGenerator(func() time.Time { return now }, nil)
+	cfg := DefaultCompactionConfig()
+	cfg.TokenBudget = 200
+
+	doc := StateDoc{
+		Frontmatter: StateFrontmatter{
+			SchemaVersion: SchemaVersion,
+			RepoID:        "zarah-000000000009",
+			Revision:      9,
+		},
+		Decisions: []StateItem{
+			makeItem(t, gen, EventDecision, now.Add(-time.Minute), "decision entry keeping revision width aligned"),
+		},
+	}
+
+	report := CompactAtRevision(&doc, 10, now, cfg)
+	if doc.Frontmatter.Revision != 10 {
+		t.Fatalf("expected revision 10, got %d", doc.Frontmatter.Revision)
+	}
+	rendered, err := RenderState(doc)
+	if err != nil {
+		t.Fatalf("RenderState: %v", err)
+	}
+	actualTokens := EstimateTokens(rendered)
+	if actualTokens > cfg.TokenBudget {
+		t.Fatalf("rendered state exceeds budget after 9->10 transition: %d > %d", actualTokens, cfg.TokenBudget)
+	}
+	if doc.Frontmatter.TokenEstimate != actualTokens || report.TokenEstimate != actualTokens {
+		t.Fatalf("token_estimate mismatch: fm=%d report=%d actual=%d", doc.Frontmatter.TokenEstimate, report.TokenEstimate, actualTokens)
 	}
 }

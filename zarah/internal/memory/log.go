@@ -28,13 +28,17 @@ func FormatLogEntry(ev Event) string {
 	if hash == "" {
 		hash = ComputeContentHash(ev.Type, ev.Content)
 	}
+	machineID := ev.MachineID
+	if !IsValidMachineID(machineID) {
+		machineID = "local"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%sid=%s ts=%s type=%s machine=%s hash=%s tags=%s supersedes=%s%s\n",
 		logEventPrefix,
 		idStr,
 		ts.Format(time.RFC3339),
 		ev.Type,
-		ev.MachineID,
+		machineID,
 		hash,
 		strings.Join(ev.Tags, ","),
 		ev.Supersedes,
@@ -165,7 +169,12 @@ func ParseLogFile(data []byte, repoID string) ([]Event, error) {
 		}
 		i++
 		blockStart := i
-		for i < len(lines) && !strings.HasPrefix(lines[i], logEventPrefix) {
+		for i < len(lines) {
+			if strings.HasPrefix(lines[i], logEventPrefix) {
+				if _, hErr := parseLogHeaderLine(lines[i], repoID); hErr == nil {
+					break
+				}
+			}
 			i++
 		}
 		ev.Content = extractLogBody(lines[blockStart:i])

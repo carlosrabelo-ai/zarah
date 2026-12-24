@@ -109,8 +109,20 @@ func selectBudget(repoID string, cfg CompactionConfig) int {
 }
 
 // Compact enforces TTL expiration, per-type FIFO caps, and the hard token budget
-// on doc in place.
+// on doc in place, bumping Revision once if any item is evicted.
 func Compact(doc *StateDoc, now time.Time, cfg CompactionConfig) CompactionReport {
+	return compactDoc(doc, now, cfg, true)
+}
+
+// CompactAtRevision sets doc.Frontmatter.Revision to revision before enforcing
+// TTL expiration, FIFO caps, and the hard token budget so TokenEstimate always
+// reflects the final revision width (for example crossing 9 -> 10).
+func CompactAtRevision(doc *StateDoc, revision uint64, now time.Time, cfg CompactionConfig) CompactionReport {
+	doc.Frontmatter.Revision = revision
+	return compactDoc(doc, now, cfg, false)
+}
+
+func compactDoc(doc *StateDoc, now time.Time, cfg CompactionConfig, bumpOnEvict bool) CompactionReport {
 	cfg = cfg.withDefaults()
 	nowUTC := now.UTC()
 	budget := selectBudget(doc.Frontmatter.RepoID, cfg)
@@ -122,6 +134,7 @@ func Compact(doc *StateDoc, now time.Time, cfg CompactionConfig) CompactionRepor
 	doc.Frontmatter.UpdatedAt = nowUTC.Format(time.RFC3339)
 
 	var evicted []string
+	bumped := false
 
 	// Step 1: TTL expiration (WIP and DEAD_END only).
 	wip, next := splitCurrentAndNext(doc.CurrentAndNext)
@@ -133,6 +146,11 @@ func Compact(doc *StateDoc, now time.Time, cfg CompactionConfig) CompactionRepor
 	next = capFIFO(next, cfg.MaxNext, &evicted)
 	doc.DeadEnds = capFIFO(doc.DeadEnds, cfg.MaxDeadEnds, &evicted)
 	doc.Decisions = capFIFO(doc.Decisions, cfg.MaxDecisions, &evicted)
+
+	if bumpOnEvict && len(evicted) > 0 {
+		doc.Frontmatter.Revision++
+		bumped = true
+	}
 
 	merged := make([]StateItem, 0, len(wip)+len(next))
 	merged = append(merged, wip...)
@@ -175,11 +193,12 @@ func Compact(doc *StateDoc, now time.Time, cfg CompactionConfig) CompactionRepor
 			break
 		}
 		evicted = append(evicted, id)
+		if bumpOnEvict && !bumped {
+			doc.Frontmatter.Revision++
+			bumped = true
+		}
 	}
 
-	if len(evicted) > 0 {
-		doc.Frontmatter.Revision++
-	}
 	doc.Frontmatter.Counts = ComputeCounts(*doc)
 
 	return CompactionReport{

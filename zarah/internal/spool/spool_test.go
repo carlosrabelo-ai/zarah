@@ -81,6 +81,16 @@ func TestDecodeEventStrictRejectsUnknownFieldsAndOversize(t *testing.T) {
 			t.Fatal("expected error for mismatched content_hash")
 		}
 	})
+
+	t.Run("rejects invalid machine_id", func(t *testing.T) {
+		for _, mid := range []string{"", "host a", "bad\n", "a=b", "x-->", "UPPER"} {
+			bad := valid
+			bad.MachineID = mid
+			if err := ValidateEvent(bad); err == nil {
+				t.Fatalf("expected error for machine_id %q", mid)
+			}
+		}
+	})
 }
 
 func TestEnqueueAndListUUIDv7Order(t *testing.T) {

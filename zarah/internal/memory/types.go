@@ -17,7 +17,26 @@ const (
 	MaxTagsPerEvent      = 8
 )
 
-var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+var (
+	tagPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	machineIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+)
+
+// IsValidMachineID reports whether id matches the safe single-token machine identifier format.
+func IsValidMachineID(id string) bool {
+	return machineIDPattern.MatchString(id)
+}
+
+// NormalizeMachineID defaults an empty machine ID to "local" and rejects invalid identifiers.
+func NormalizeMachineID(raw string) (string, error) {
+	if raw == "" {
+		return "local", nil
+	}
+	if !IsValidMachineID(raw) {
+		return "", validationErrf("invalid machine_id %q", raw)
+	}
+	return raw, nil
+}
 
 // EventType enumerates the supported distilled memory record types.
 type EventType string
@@ -83,7 +102,6 @@ type StateItem struct {
 	Content     string
 	Tags        []string
 	ContentHash string
-	LastSeen    string
 }
 
 // StateDoc represents a parsed state.md document.
@@ -262,6 +280,9 @@ func (r AppendRequest) Validate() (string, []string, error) {
 		return "", nil, err
 	}
 	if err := ValidateSupersedes(r.Supersedes); err != nil {
+		return "", nil, err
+	}
+	if _, err := NormalizeMachineID(r.MachineID); err != nil {
 		return "", nil, err
 	}
 	return content, tags, nil

@@ -194,15 +194,16 @@ func (r *reconciler) applyRepoGroup(ctx context.Context, repoID string, items []
 			return nil
 		}
 
+		targetRev := prevRev + 1
 		if needsFullReduce {
 			doc = memory.Reduce(repoID, remoteURL, allEvents, now, r.store.CompactionConfig(), r.store.DedupThreshold())
+			memory.CompactAtRevision(&doc, targetRev, now, r.store.CompactionConfig())
 		} else {
 			for _, rec := range appliedRecords {
 				memory.ApplyEventToState(&doc, rec.ev, r.store.DedupThreshold())
 			}
-			memory.Compact(&doc, now, r.store.CompactionConfig())
+			memory.CompactAtRevision(&doc, targetRev, now, r.store.CompactionConfig())
 		}
-		doc.Frontmatter.Revision = prevRev + 1
 		if _, err := r.store.WriteStateAtomic(doc); err != nil {
 			return err
 		}

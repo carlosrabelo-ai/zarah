@@ -293,7 +293,6 @@ func TestNoDuplicateHitsBetweenLogAndState(t *testing.T) {
 		Content:     "Pulled state-only decision awaiting log event",
 		Tags:        []string{"sync"},
 		ContentHash: memory.ComputeContentHash(memory.EventDecision, "Pulled state-only decision awaiting log event"),
-		LastSeen:    now.Add(10 * time.Minute).Format(time.RFC3339),
 	})
 	if _, err := store.WriteStateAtomic(doc); err != nil {
 		t.Fatal(err)

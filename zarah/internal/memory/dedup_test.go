@@ -80,8 +80,8 @@ func TestDedupExactAndLexical(t *testing.T) {
 		Content:   "  use pure go sqlite fts5 driver modernc for static linux builds! ",
 		Timestamp: t2,
 	}, 0.85)
-	if !dedup || matched != id1.String() || doc.Decisions[0].LastSeen != t2.Format(time.RFC3339) {
-		t.Fatalf("exact dedup failed: dedup=%v matched=%q lastSeen=%q", dedup, matched, doc.Decisions[0].LastSeen)
+	if !dedup || matched != id1.String() {
+		t.Fatalf("exact dedup failed: dedup=%v matched=%q", dedup, matched)
 	}
 
 	// Lexical Jaccard >= 0.85 match (9 shared of 10 unique tokens = 0.9).
@@ -91,7 +91,7 @@ func TestDedupExactAndLexical(t *testing.T) {
 		Content:   "Use pure Go sqlite fts5 driver modernc for static builds.",
 		Timestamp: t3,
 	}, 0.85)
-	if !dedup || matched != id1.String() || doc.Decisions[0].LastSeen != t3.Format(time.RFC3339) {
+	if !dedup || matched != id1.String() {
 		t.Fatalf("lexical dedup failed: dedup=%v matched=%q", dedup, matched)
 	}
 

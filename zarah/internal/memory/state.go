@@ -178,11 +178,20 @@ func parseStateItemLine(line string) (StateItem, error) {
 	content := rest
 	if tm := trailingTagsRe.FindStringSubmatchIndex(rest); tm != nil {
 		rawTags := strings.Split(rest[tm[2]:tm[3]], ",")
-		tags, err = NormalizeTags(rawTags)
-		if err != nil {
-			return StateItem{}, fmt.Errorf("invalid tags in state.md: %w", err)
+		valid := len(rawTags) > 0 && len(rawTags) <= MaxTagsPerEvent
+		for _, rt := range rawTags {
+			if !tagPattern.MatchString(rt) {
+				valid = false
+				break
+			}
 		}
-		content = strings.TrimSpace(rest[:tm[0]])
+		if valid {
+			parsedTags, normErr := NormalizeTags(rawTags)
+			if normErr == nil {
+				tags = parsedTags
+				content = strings.TrimSpace(rest[:tm[0]])
+			}
+		}
 	}
 
 	return StateItem{
@@ -192,7 +201,6 @@ func parseStateItemLine(line string) (StateItem, error) {
 		Content:     content,
 		Tags:        tags,
 		ContentHash: ComputeContentHash(evType, content),
-		LastSeen:    ts,
 	}, nil
 }
 
