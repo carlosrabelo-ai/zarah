@@ -1,6 +1,6 @@
 # 009 — Repository bootstrap
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `003, 004, 005`
 
 ## Goal
@@ -122,7 +122,7 @@ zarah bootstrap [--project <dir>] [--commits <N>] [--dry-run] [--json]
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 009.1 Implement manifest and README extractors with secret guard — add `zarah/internal/bootstrap/secrets.go`, `manifests.go`, `docs.go`, and unit tests covering badge stripping and secret filtering; verify tests pass.
+- [x] 009.1 Implement manifest and README extractors with secret guard — add `zarah/internal/bootstrap/secrets.go`, `manifests.go`, `docs.go`, and unit tests covering badge stripping and secret filtering; verify tests pass.
 - [ ] 009.2 Implement Git history extractor — add `zarah/internal/bootstrap/gitlog.go` handling tags, non-merge commits, empty repos, and non-Git fallback with tests; verify tests pass.
 - [ ] 009.3 Implement bootstrap runner with idempotency and FTS5 upsert — add `zarah/internal/bootstrap/bootstrap.go` and `bootstrap_test.go` covering `--dry-run`, rerun deduplication, and index upsert; verify `go test -v ./zarah/internal/bootstrap/...` passes.
 - [ ] 009.4 Wire `zarah bootstrap` CLI command — register `bootstrap` (`--project`, `--commits`, `--dry-run`, `--json`) in `zarah/internal/cli/` with CLI test; verify end-to-end temp-repo checkpoint passes.
