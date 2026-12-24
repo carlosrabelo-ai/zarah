@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
@@ -75,6 +77,26 @@ func writeIndentedJSON(w io.Writer, v any) error {
 	}
 	_, err = fmt.Fprintln(w, string(data))
 	return err
+}
+
+func syncIndexAfterAppend(dataDir string, ev memory.Event, logPath string, stderr io.Writer) {
+	idx, needsRebuild, err := index.Open(dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah append: warning: open index: %v\n", err)
+		return
+	}
+	defer idx.Close()
+
+	ctx := context.Background()
+	if needsRebuild {
+		if _, err := idx.RebuildAll(ctx); err != nil {
+			fmt.Fprintf(stderr, "zarah append: warning: rebuild index: %v\n", err)
+		}
+		return
+	}
+	if err := idx.UpsertEvent(ctx, ev, logPath); err != nil {
+		fmt.Fprintf(stderr, "zarah append: warning: update index: %v\n", err)
+	}
 }
 
 func runState(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
@@ -233,6 +255,10 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 			return exitUsage
 		}
 		return exitRuntime
+	}
+
+	if !res.Deduplicated {
+		syncIndexAfterAppend(cfg.DataDir, res.Event, res.LogPath, stderr)
 	}
 
 	if asJSON {
