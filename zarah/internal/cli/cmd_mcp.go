@@ -1,0 +1,62 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
+)
+
+func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
+	var projectDir, dataDirFlag string
+
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&projectDir, "project", "", "default project directory (defaults to CWD)")
+	fs.StringVar(&dataDirFlag, "data-dir", "", "override data directory")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: zarah mcp [--project <dir>] [--data-dir <dir>]")
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)
+		return exitUsage
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "zarah mcp: unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+	if dataDirFlag != "" {
+		global.DataDir = dataDirFlag
+	}
+
+	cfg, err := loadConfig(global)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)
+		return exitUsage
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv := mcp.NewServer(mcp.Options{
+		Version:        version,
+		DataDir:        cfg.DataDir,
+		DefaultProject: projectDir,
+		MachineID:      cfg.MachineID,
+		Store:          newStoreFromConfig(cfg),
+		Stderr:         stderr,
+	})
+	if err := srv.Serve(ctx, stdin, stdout); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)
+		return exitRuntime
+	}
+	return exitOK
+}

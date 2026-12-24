@@ -1,6 +1,6 @@
 # 006 — MCP stdio server
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 005`
 
 ## Goal
@@ -274,4 +274,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 006.1 Implement JSON-RPC 2.0 stdio transport — add `zarah/internal/mcp/protocol.go` and frame parsing tests covering 1 MiB line limit, notifications, and `-32700`/`-32600` errors; verify tests pass.
 - [x] 006.2 Define tool schemas and handlers — add `zarah/internal/mcp/tools.go` implementing `tools/list` and `tools/call` for `memory_get_state`, `memory_append`, and `memory_search`; verify `go test -v ./zarah/internal/mcp/...` passes.
 - [x] 006.3 Implement MCP server loop and auto-reindex recovery — add `zarah/internal/mcp/server.go` and end-to-end `io.Pipe` tests in `mcp_test.go`; verify all MCP acceptance tests pass.
-- [ ] 006.4 Wire `zarah mcp` CLI subcommand — register `mcp` with `--project` and `--data-dir` in `zarah/internal/cli/` with a CLI pipe smoke test; verify checkpoint command exits `0`.
+- [x] 006.4 Wire `zarah mcp` CLI subcommand — register `mcp` with `--project` and `--data-dir` in `zarah/internal/cli/` with a CLI pipe smoke test; verify checkpoint command exits `0`.
