@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -238,5 +239,85 @@ func TestPathTraversalRejected400(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s got code=%d, want 400", target, rec.Code)
 		}
+	}
+}
+
+func TestXSSPayloadAutoEscapedAndCSPHeader(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, idx := newTestWebHandler(t, now)
+	res, err := store.Append(memory.AppendRequest{
+		RepoID:    "demo-000000000001",
+		Type:      memory.EventDecision,
+		Content:   "<script>alert(1)</script> safe text",
+		MachineID: "dev",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if err := idx.UpsertEvent(context.Background(), res.Event, res.LogPath); err != nil {
+		t.Fatalf("UpsertEvent: %v", err)
+	}
+
+	for _, path := range []string{
+		"/web/projects/demo-000000000001",
+		"/web/projects/demo-000000000001/log/2026-12-24",
+		"/web/search?q=script",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s got %d", path, rec.Code)
+		}
+		assertSecurityHeaders(t, rec)
+		body := rec.Body.String()
+		if strings.Contains(body, "<script>alert(1)</script>") {
+			t.Fatalf("%s leaked unescaped <script> tag:\n%s", path, body)
+		}
+		if !strings.Contains(body, "&lt;") || !strings.Contains(body, "&gt;") {
+			t.Fatalf("%s missing escaped HTML payload:\n%s", path, body)
+		}
+	}
+}
+
+func TestSearchPageRendersFTSHits(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, idx := newTestWebHandler(t, now)
+	res, err := store.Append(memory.AppendRequest{
+		RepoID:    "demo-000000000001",
+		Type:      memory.EventDeadEnd,
+		Content:   "Avoid CGO sqlite driver for static release builds",
+		Tags:      []string{"sqlite"},
+		MachineID: "dev",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if err := idx.UpsertEvent(context.Background(), res.Event, res.LogPath); err != nil {
+		t.Fatalf("UpsertEvent: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/web/search?q=sqlite&repo=demo-000000000001&type=DEAD_END", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("search got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "1 result(s)") || !strings.Contains(body, "DEAD_END") || !strings.Contains(body, "demo-000000000001") {
+		t.Fatalf("unexpected search page body:\n%s", body)
+	}
+
+	// Invalid filter params return 400.
+	req = httptest.NewRequest(http.MethodGet, "/web/search?q=sqlite&type=BAD", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid type got %d, want 400", rec.Code)
 	}
 }

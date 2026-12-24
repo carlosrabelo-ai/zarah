@@ -1,0 +1,47 @@
+{{define "content"}}
+<h1>Search Memory</h1>
+<div class="card">
+  <form method="get" action="/web/search">
+    <input type="text" name="q" value="{{.Query}}" placeholder="Search keywords..." size="32">
+    <input type="text" name="repo" value="{{.Repo}}" placeholder="repo_id (optional)" size="20">
+    <select name="type">
+      <option value=""{{if eq .Type ""}} selected{{end}}>All types</option>
+      <option value="DECISION"{{if eq .Type "DECISION"}} selected{{end}}>DECISION</option>
+      <option value="WIP"{{if eq .Type "WIP"}} selected{{end}}>WIP</option>
+      <option value="NEXT"{{if eq .Type "NEXT"}} selected{{end}}>NEXT</option>
+      <option value="DEAD_END"{{if eq .Type "DEAD_END"}} selected{{end}}>DEAD_END</option>
+    </select>
+    <button type="submit">Search</button>
+  </form>
+</div>
+
+{{if .Searched}}
+<div class="card">
+  <p class="muted">{{len .Hits}} result(s)</p>
+  {{if .Hits}}
+  <table>
+    <thead>
+      <tr>
+        <th>Project</th>
+        <th>Type</th>
+        <th>Snippet</th>
+        <th>Timestamp</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Hits}}
+      <tr>
+        <td><a class="mono" href="/web/projects/{{.RepoID}}">{{.RepoID}}</a></td>
+        <td><span class="badge">{{.Type}}</span></td>
+        <td>{{.Snippet}}</td>
+        <td class="mono muted">{{.Timestamp}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No matching events found.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}

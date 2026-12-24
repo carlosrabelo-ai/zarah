@@ -59,7 +59,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		opts.Store = memory.NewStore(opts.DataDir, memory.DefaultCompactionConfig(), 0)
 	}
 
-	pageNames := []string{"login", "dashboard", "project", "log"}
+	pageNames := []string{"login", "dashboard", "project", "log", "search"}
 	tmpls := make(map[string]*template.Template, len(pageNames))
 	for _, name := range pageNames {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
@@ -87,6 +87,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /web/{$}", c.auth.requireSession(c.handleDashboard))
 	mux.HandleFunc("GET /web/projects/{repoID}", c.auth.requireSession(c.handleProject))
 	mux.HandleFunc("GET /web/projects/{repoID}/log/{date}", c.auth.requireSession(c.handleLog))
+	mux.HandleFunc("GET /web/search", c.auth.requireSession(c.handleSearch))
 
 	return applySecurityHeaders(rejectTraversal(mux)), nil
 }
@@ -332,5 +333,59 @@ func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
 		RepoID:  repoID,
 		Date:    date,
 		Events:  rows,
+	})
+}
+
+func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
+	typeRaw := strings.TrimSpace(r.URL.Query().Get("type"))
+
+	if repo != "" && !projectid.IsValidRepoID(repo) {
+		http.Error(w, "invalid repo_id", http.StatusBadRequest)
+		return
+	}
+	var types []memory.EventType
+	if typeRaw != "" {
+		t, err := memory.ParseEventType(typeRaw)
+		if err != nil {
+			http.Error(w, "invalid event type", http.StatusBadRequest)
+			return
+		}
+		types = []memory.EventType{t}
+	}
+
+	var hits []index.SearchHit
+	searched := q != ""
+	if searched && c.idx != nil {
+		var err error
+		hits, err = c.idx.Search(r.Context(), index.SearchRequest{
+			Query:  q,
+			RepoID: repo,
+			Types:  types,
+			Limit:  25,
+		})
+		if err != nil {
+			http.Error(w, "search failed", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	c.renderPage(w, http.StatusOK, "search", struct {
+		Title    string
+		ShowNav  bool
+		Query    string
+		Repo     string
+		Type     string
+		Searched bool
+		Hits     []index.SearchHit
+	}{
+		Title:    "Search",
+		ShowNav:  true,
+		Query:    q,
+		Repo:     repo,
+		Type:     typeRaw,
+		Searched: searched,
+		Hits:     hits,
 	})
 }
