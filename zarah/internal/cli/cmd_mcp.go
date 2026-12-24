@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
 )
 
@@ -46,13 +47,19 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	store := newStoreFromConfig(cfg)
 	srv := mcp.NewServer(mcp.Options{
 		Version:        version,
 		DataDir:        cfg.DataDir,
 		DefaultProject: projectDir,
 		MachineID:      cfg.MachineID,
-		Store:          newStoreFromConfig(cfg),
+		Store:          store,
 		Stderr:         stderr,
+	})
+	handoff.RegisterMCPTool(srv, handoff.MCPOptions{
+		DataDir:        cfg.DataDir,
+		DefaultProject: projectDir,
+		Store:          store,
 	})
 	if err := srv.Serve(ctx, stdin, stdout); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)

@@ -1,6 +1,9 @@
 package handoff
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 )
 
@@ -168,5 +172,69 @@ func TestCaptureReadsOnlyPathsNeverDiffs(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "sk-super-secret-value-never-leak") {
 		t.Fatalf("handoff.md leaked file content:\n%s", string(raw))
+	}
+}
+
+func TestMCPMemoryHandoffTool(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	srv := mcp.NewServer(mcp.Options{
+		Version: "test",
+		DataDir: dataDir,
+		Store:   store,
+	})
+	RegisterMCPTool(srv, MCPOptions{
+		DataDir: dataDir,
+		Store:   store,
+		Now:     func() time.Time { return now },
+	})
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"read","repo_id":"demo-000000000001"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"write","repo_id":"demo-000000000001","from_agent":"claude-code","summary":"Fixing cookie bug","next_step":"Run auth tests","ttl_hours":24}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"read","repo_id":"demo-000000000001"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"clear","repo_id":"demo-000000000001"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"read","repo_id":"demo-000000000001"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"read","repo_id":"demo-000000000001","unknown":true}}}`,
+	}, "\n") + "\n"
+
+	var stdout bytes.Buffer
+	if err := srv.Serve(context.Background(), strings.NewReader(input), &stdout); err != nil {
+		t.Fatalf("srv.Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("got %d responses, want 7:\n%s", len(lines), stdout.String())
+	}
+	if !strings.Contains(lines[0], `"name":"memory_handoff"`) {
+		t.Fatalf("tools/list missing memory_handoff: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], `\"exists\":false`) {
+		t.Fatalf("expected exists=false before write: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `Fixing cookie bug`) {
+		t.Fatalf("expected write result to echo summary: %s", lines[2])
+	}
+	if !strings.Contains(lines[3], `\"exists\":true`) || !strings.Contains(lines[3], `Run auth tests`) {
+		t.Fatalf("expected read after write to return doc: %s", lines[3])
+	}
+	if !strings.Contains(lines[4], `\"cleared\":true`) {
+		t.Fatalf("expected cleared=true: %s", lines[4])
+	}
+	if !strings.Contains(lines[5], `\"exists\":false`) {
+		t.Fatalf("expected exists=false after clear: %s", lines[5])
+	}
+	var errResp struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[6]), &errResp); err != nil {
+		t.Fatalf("decode unknown-field response: %v", err)
+	}
+	var toolRes mcp.ToolCallResult
+	if err := json.Unmarshal(errResp.Result, &toolRes); err != nil || !toolRes.IsError {
+		t.Fatalf("expected isError=true on unknown field: %s", lines[6])
 	}
 }
