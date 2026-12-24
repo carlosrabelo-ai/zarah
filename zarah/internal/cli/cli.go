@@ -117,6 +117,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runSearch(opts, rest[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(opts, rest[1:], stdin, stdout, stderr, version)
+	case "hook":
+		return runHook(opts, rest[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
