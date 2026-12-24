@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
 // SpoolEntry pairs a pending spool file path with its decoded event.
@@ -71,6 +72,9 @@ func (q *Queue) quarantine(srcPath, name string) error {
 	}
 	dst := filepath.Join(cDir, name)
 	if err := os.Rename(srcPath, dst); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return fmt.Errorf("quarantine corrupt file %s: %w", name, err)
 	}
 	return atomicfile.SyncDir(cDir)
@@ -102,6 +106,9 @@ func (q *Queue) List() ([]SpoolEntry, int, error) {
 		path := filepath.Join(q.dir, name)
 		data, err := os.ReadFile(path)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, corruptMoved, fmt.Errorf("read spool file %s: %w", name, err)
 		}
 		ev, err := DecodeEventStrict(data)
@@ -117,8 +124,14 @@ func (q *Queue) List() ([]SpoolEntry, int, error) {
 	return entries, corruptMoved, nil
 }
 
-// Ack deletes acknowledged spool files for eventIDs. Missing files are ignored.
+// Ack deletes acknowledged spool files for eventIDs. Every ID must be a valid
+// UUIDv7 before any file is touched. Missing files are ignored.
 func (q *Queue) Ack(eventIDs []string) error {
+	for _, id := range eventIDs {
+		if _, err := uuidv7.Parse(id); err != nil {
+			return fmt.Errorf("ack spool event %q: invalid event_id: %w", id, err)
+		}
+	}
 	for _, id := range eventIDs {
 		path := filepath.Join(q.dir, id+".json")
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -130,6 +143,9 @@ func (q *Queue) Ack(eventIDs []string) error {
 
 // Reject moves a server-rejected event to rejected/<id>.json and writes rejected/<id>.reason.txt.
 func (q *Queue) Reject(eventID, reason string) error {
+	if _, err := uuidv7.Parse(eventID); err != nil {
+		return fmt.Errorf("reject spool event %q: invalid event_id: %w", eventID, err)
+	}
 	rDir := q.rejectedDir()
 	if err := os.MkdirAll(rDir, 0o755); err != nil {
 		return fmt.Errorf("create rejected dir: %w", err)

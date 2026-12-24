@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -185,5 +186,129 @@ func TestAckAndReject(t *testing.T) {
 	reason, err := os.ReadFile(filepath.Join(q.Dir(), "rejected", ev2.EventID+".reason.txt"))
 	if err != nil || strings.TrimSpace(string(reason)) != "invalid schema" {
 		t.Fatalf("reason file mismatch: %q err=%v", string(reason), err)
+	}
+}
+
+func TestAckRejectValidateUUIDv7(t *testing.T) {
+	dataDir := t.TempDir()
+	q := NewQueue(dataDir)
+	sentinel := filepath.Join(dataDir, "sentinel.json")
+	if err := os.WriteFile(sentinel, []byte(`{"keep":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, badID := range []string{"../sentinel", "", "bad-id", "../../etc/passwd"} {
+		t.Run("ack_"+badID, func(t *testing.T) {
+			if err := q.Ack([]string{badID}); err == nil {
+				t.Fatalf("expected error from Ack(%q), got nil", badID)
+			}
+			if _, err := os.Stat(sentinel); err != nil {
+				t.Fatalf("sentinel file disappeared after Ack(%q): %v", badID, err)
+			}
+		})
+		t.Run("reject_"+badID, func(t *testing.T) {
+			if err := q.Reject(badID, "bad"); err == nil {
+				t.Fatalf("expected error from Reject(%q), got nil", badID)
+			}
+			if _, err := os.Stat(sentinel); err != nil {
+				t.Fatalf("sentinel file disappeared after Reject(%q): %v", badID, err)
+			}
+			if _, err := os.Stat(filepath.Join(dataDir, "sentinel.reason.txt")); !os.IsNotExist(err) {
+				t.Fatalf("reason file must not be created outside spool dir")
+			}
+		})
+	}
+}
+
+func TestListIgnoresConcurrentDelete(t *testing.T) {
+	emptyQ := NewQueue(filepath.Join(t.TempDir(), "missing"))
+	entries, corrupt, err := emptyQ.List()
+	if err != nil || entries != nil || corrupt != 0 {
+		t.Fatalf("empty List got entries=%v corrupt=%d err=%v", entries, corrupt, err)
+	}
+
+	q := NewQueue(t.TempDir())
+	ids := make([]string, 0, 20)
+	for i := 0; i < 20; i++ {
+		ev := makeValidEvent(t, "Concurrent event")
+		if _, err := q.Enqueue(ev); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ev.EventID)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 10; i++ {
+				if _, _, lErr := q.List(); lErr != nil {
+					errs <- lErr
+					return
+				}
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for _, id := range ids {
+			if aErr := q.Ack([]string{id}); aErr != nil {
+				errs <- aErr
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Fatalf("concurrent List/Ack failed: %v", err)
+	}
+}
+
+func TestValidateEventEdges(t *testing.T) {
+	valid := makeValidEvent(t, "Valid event for edge tests")
+	cases := []struct {
+		name   string
+		mutate func(*SpoolEvent)
+	}{
+		{"bad schema_version", func(e *SpoolEvent) { e.SchemaVersion = 99 }},
+		{"bad event_id", func(e *SpoolEvent) { e.EventID = "not-uuid" }},
+		{"bad repo_id", func(e *SpoolEvent) { e.RepoID = "../bad" }},
+		{"bad type", func(e *SpoolEvent) { e.Type = memory.EventType("NOTE") }},
+		{"empty content", func(e *SpoolEvent) { e.Content = "" }},
+		{"oversize content", func(e *SpoolEvent) { e.Content = strings.Repeat("a", memory.MaxEventContentBytes+1) }},
+		{"too many tags", func(e *SpoolEvent) {
+			e.Tags = []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"}
+		}},
+		{"invalid tag", func(e *SpoolEvent) { e.Tags = []string{"-bad"} }},
+		{"bad timestamp", func(e *SpoolEvent) { e.Timestamp = "not-rfc3339" }},
+		{"malformed content_hash", func(e *SpoolEvent) { e.ContentHash = "xyz" }},
+		{"bad supersedes", func(e *SpoolEvent) { e.Supersedes = "bad-uuid" }},
+	}
+
+	q := NewQueue(t.TempDir())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := valid
+			tc.mutate(&ev)
+			if err := ValidateEvent(ev); err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+			if _, err := ev.ToMemoryEvent(); err == nil {
+				t.Fatalf("expected ToMemoryEvent error for %s", tc.name)
+			}
+			if _, err := q.Enqueue(ev); err == nil {
+				t.Fatalf("expected Enqueue error for %s", tc.name)
+			}
+		})
+	}
+
+	raw, _ := json.Marshal(valid)
+	if _, err := DecodeEventStrict(append(raw, []byte(" {}")...)); err == nil {
+		t.Fatal("expected trailing data error from DecodeEventStrict")
 	}
 }
