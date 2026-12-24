@@ -130,6 +130,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runSpool(opts, rest[1:], stdout, stderr)
 	case "sync":
 		return runSync(opts, rest[1:], stdout, stderr, version)
+	case "serve":
+		return runServe(opts, rest[1:], stdout, stderr, version)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage

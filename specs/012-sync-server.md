@@ -1,6 +1,6 @@
 # 012 — Sync server
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 005, 010, 011`
 
 ## Goal
@@ -193,4 +193,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 012.2 Implement concurrent multi-machine reconciler — add `zarah/internal/server/reconciler.go` with per-repo mutex, `flock`, alphabetical lock order, idempotency lookup, and out-of-order `memory.Reduce()` convergence; verify unit tests pass.
 - [x] 012.3 Implement auth middleware, listen validation, and core HTTP endpoints — add `zarah/internal/server/listen.go`, `listen_test.go`, and `server.go` covering Bearer auth, `/v1/health`, `/v1/status`, `/v1/events`, and `/v1/projects/{repoID}/state` (`ETag`/`304`/`404`) with tests; verify tests pass.
 - [x] 012.4 Implement pagination, handoff, search endpoints, and convergence test — add `/v1/projects/{repoID}/events`, `GET`/`PUT /v1/projects/{repoID}/handoff`, `/v1/search`, `TestHandoffPutGetLastWriterWins`, and `TestConcurrentThreeMachineConvergence` in `server_test.go`; verify `go test -v ./zarah/internal/server/...` passes.
-- [ ] 012.5 Wire `zarah serve` CLI command and graceful shutdown — register `serve` flags and `SIGINT`/`SIGTERM` handling in `zarah/internal/cli/` with CLI validation test; verify end-to-end sync checkpoint passes.
+- [x] 012.5 Wire `zarah serve` CLI command and graceful shutdown — register `serve` flags and `SIGINT`/`SIGTERM` handling in `zarah/internal/cli/` with CLI validation test; verify end-to-end sync checkpoint passes.
