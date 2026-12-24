@@ -391,3 +391,165 @@ func TestCursorMergeAndMDCInstallAndUninstall(t *testing.T) {
 		t.Fatalf("expected cursor MDC rule removed")
 	}
 }
+
+func TestDryRunMakesNoFilesystemChanges(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	reports, err := InstallAll(InstallOptions{
+		Scope:      ScopeUser,
+		HomeDir:    home,
+		ProjectDir: proj,
+		BinPath:    "/usr/local/bin/zarah",
+		Version:    "0.5.0",
+		DryRun:     true,
+	}, true)
+	if err != nil {
+		t.Fatalf("dry-run InstallAll failed: %v", err)
+	}
+	if len(reports) != 5 {
+		t.Fatalf("expected 5 planned reports, got %d", len(reports))
+	}
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("dry-run created unexpected entries in home: %v", entries)
+	}
+}
+
+func TestExportClaudeAndAntigravityBundles(t *testing.T) {
+	bin := "/usr/local/bin/zarah"
+	cases := []struct {
+		tool  Tool
+		files []string
+	}{
+		{
+			tool: ToolAntigravity,
+			files: []string{
+				"plugin.json",
+				"mcp_config.json",
+				"hooks.json",
+				filepath.Join("rules", "AGENTS.md"),
+				filepath.Join("skills", "zarah-memory", "SKILL.md"),
+			},
+		},
+		{
+			tool: ToolClaude,
+			files: []string{
+				filepath.Join(".claude-plugin", "plugin.json"),
+				".mcp.json",
+				filepath.Join("hooks", "hooks.json"),
+				filepath.Join("skills", "zarah-memory", "SKILL.md"),
+			},
+		},
+		{
+			tool: ToolGemini,
+			files: []string{
+				"gemini-extension.json",
+				filepath.Join("hooks", "hooks.json"),
+				"GEMINI.md",
+			},
+		},
+		{
+			tool:  ToolCodex,
+			files: []string{"config.toml", "AGENTS.md"},
+		},
+		{
+			tool:  ToolCursor,
+			files: []string{"mcp.json", "hooks.json", filepath.Join("rules", "zarah-memory.mdc")},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.tool), func(t *testing.T) {
+			outDir := t.TempDir()
+			rep, err := Export(tc.tool, outDir, bin, "1.0.0")
+			if err != nil {
+				t.Fatalf("Export(%s) failed: %v", tc.tool, err)
+			}
+			if rep.Tool != tc.tool {
+				t.Fatalf("unexpected report tool: %s", rep.Tool)
+			}
+			for _, rel := range tc.files {
+				if !pathExists(filepath.Join(outDir, rel)) {
+					t.Fatalf("expected exported file %s missing for %s", rel, tc.tool)
+				}
+			}
+		})
+	}
+}
+
+func TestInstallAllRespectsDetectionAndForceAll(t *testing.T) {
+	origLookPath := lookPath
+	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	t.Cleanup(func() { lookPath = origLookPath })
+
+	home := t.TempDir()
+	proj := t.TempDir()
+	// Only create .cursor so only cursor is detected.
+	if err := os.MkdirAll(filepath.Join(home, ".cursor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	reports, err := InstallAll(InstallOptions{
+		Scope:      ScopeUser,
+		HomeDir:    home,
+		ProjectDir: proj,
+		BinPath:    "/usr/local/bin/zarah",
+		Version:    "0.5.0",
+	}, false)
+	if err != nil {
+		t.Fatalf("InstallAll(forceAll=false) failed: %v", err)
+	}
+	if len(reports) != 1 || reports[0].Tool != ToolCursor {
+		t.Fatalf("expected only cursor installed, got %+v", reports)
+	}
+
+	statuses, err := Status(ScopeUser, home, proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range statuses {
+		wantInstalled := st.Tool == ToolCursor
+		if st.Installed != wantInstalled {
+			t.Fatalf("status[%s].Installed = %v, want %v", st.Tool, st.Installed, wantInstalled)
+		}
+	}
+
+	// forceAll=true installs all 5 tools regardless of detection.
+	allReports, err := InstallAll(InstallOptions{
+		Scope:      ScopeUser,
+		HomeDir:    home,
+		ProjectDir: proj,
+		BinPath:    "/usr/local/bin/zarah",
+		Version:    "0.5.0",
+	}, true)
+	if err != nil || len(allReports) != 5 {
+		t.Fatalf("InstallAll(forceAll=true): len=%d err=%v", len(allReports), err)
+	}
+
+	statuses, err = Status(ScopeUser, home, proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range statuses {
+		if !st.Installed {
+			t.Fatalf("expected %s installed after forceAll", st.Tool)
+		}
+	}
+
+	// UninstallAll clears all 5 tools.
+	if unReports, err := UninstallAll(InstallOptions{Scope: ScopeUser, HomeDir: home, ProjectDir: proj}); err != nil || len(unReports) != 5 {
+		t.Fatalf("UninstallAll: len=%d err=%v", len(unReports), err)
+	}
+	statuses, err = Status(ScopeUser, home, proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range statuses {
+		if st.Installed {
+			t.Fatalf("expected %s uninstalled after UninstallAll", st.Tool)
+		}
+	}
+}
