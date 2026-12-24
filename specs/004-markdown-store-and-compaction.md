@@ -314,7 +314,7 @@ Check a box only in the change that implements that task. One change implements 
 
 - [x] 004.1 Define memory types and validation — add `zarah/internal/memory/types.go` and `types_test.go` covering `EventType`, `Event`, `StateDoc`, tag regex, content length limit, and `Supersedes` validation; verify `go test -v ./zarah/internal/memory/...` passes.
 - [x] 004.2 Implement `state.md` codec — add `zarah/internal/memory/state.go` and `state_test.go` for deterministic YAML frontmatter + 3-section Markdown rendering and parsing; verify round-trip tests pass.
-- [ ] 004.3 Implement append-only `log/YYYY-MM-DD.md` codec — add `zarah/internal/memory/log.go` and `log_test.go` with delimited event comment headers and full parser; verify multiline round-trip tests pass.
+- [x] 004.3 Implement append-only `log/YYYY-MM-DD.md` codec — add `zarah/internal/memory/log.go` and `log_test.go` with delimited event comment headers and full parser; verify multiline round-trip tests pass.
 - [ ] 004.4 Implement deterministic deduplication — add `zarah/internal/memory/dedup.go` and `dedup_test.go` for canonicalization, SHA-256 hash, tokenization, Jaccard similarity, and `Supersedes` handling; verify tests pass.
 - [ ] 004.5 Implement compaction and pure `Reduce` — add `zarah/internal/memory/compact.go`, `reduce.go`, and `compact_test.go` enforcing TTL expiration, FIFO caps, hard 1,500-token ceiling, and order-independent reduction; verify tests pass.
 - [ ] 004.6 Implement locked store and atomic I/O — add `zarah/internal/memory/store.go` and `store_test.go` covering `flock`, atomic `state.md` writes, `Append`, `AppendExactEvent`, `LoadAllEvents`, and `CompactProject`; verify `TestConcurrentAppendsNoCorruption` passes.
