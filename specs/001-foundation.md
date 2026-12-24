@@ -1,6 +1,6 @@
 # 001 — Foundation
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `000`
 
 ## Goal
@@ -230,4 +230,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 001.2 Create canonical `.gitignore` — add bannered `SECRETS`, `GO` (`target/`, `dist/`, `/zarah`, `!/zarah/`), `EDITORS`, and `OS` sections with zero AI ignores; verify `git check-ignore -v zarah/cmd/zarah/main.go` prints nothing.
 - [x] 001.3 Initialize Go module and config package — create `go.mod` (`module github.com/carlosrabelo/zarah`, `go 1.24`, `gopkg.in/yaml.v3`), `zarah/internal/config/config.go`, and `zarah/internal/config/config_test.go`; verify `go test -v ./zarah/internal/config/...` passes.
 - [x] 001.4 Implement CLI dispatcher — add `zarah/internal/cli/cli.go` and `zarah/internal/cli/cli_test.go` covering `help`, `version`, global `--config`/`--data-dir`, and exit code `2` for unknown commands; verify `go test -v ./zarah/internal/cli/...` passes.
-- [ ] 001.5 Wire `zarah` entry point — add `zarah/cmd/zarah/main.go` (≤ 50 lines) and `zarah/cmd/zarah/main_test.go`; verify `go build -o target/debug/zarah ./zarah/cmd/zarah && ./target/debug/zarah version` prints `zarah dev`.
+- [x] 001.5 Wire `zarah` entry point — add `zarah/cmd/zarah/main.go` (≤ 50 lines) and `zarah/cmd/zarah/main_test.go`; verify `go build -o target/debug/zarah ./zarah/cmd/zarah && ./target/debug/zarah version` prints `zarah dev`.
