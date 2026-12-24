@@ -90,3 +90,68 @@ func TestCommitWorkerDebouncesAndFlushesOnShutdown(t *testing.T) {
 		t.Fatalf("forbidden files committed:\n%s", files)
 	}
 }
+
+func TestCommitWorkerRetainsDirtyOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := EnsureRepo(dir)
+	if err != nil {
+		t.Fatalf("EnsureRepo: %v", err)
+	}
+	projFile := filepath.Join(dir, "projects", "demo-000000000001", "state.md")
+	if err := os.MkdirAll(filepath.Dir(projFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projFile, []byte("retry content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate transient git index lock so git add fails.
+	lockPath := filepath.Join(dir, ".git", "index.lock")
+	if err := os.WriteFile(lockPath, []byte("locked"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := NewCommitWorker(repo, 10*time.Second, nil)
+	w.MarkDirty("demo-000000000001", 2)
+	if err := w.Flush(context.Background()); err == nil {
+		t.Fatal("expected Flush to fail when .git/index.lock exists")
+	}
+
+	// Remove lock and retry Flush; dirty counts must still be retained.
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(context.Background()); err != nil {
+		t.Fatalf("retry Flush failed: %v", err)
+	}
+	msg, err := gitExec(context.Background(), dir, "log", "-1", "--pretty=%s")
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if msg != "zarah: sync 2 event(s) across 1 project(s)" {
+		t.Fatalf("commit message = %q, want %q", msg, "zarah: sync 2 event(s) across 1 project(s)")
+	}
+}
+
+func TestEnsureGitignoreAtomic(t *testing.T) {
+	dir := t.TempDir()
+	if err := ensureGitignore(dir); err != nil {
+		t.Fatalf("ensureGitignore: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".zarah-") {
+			t.Fatalf("leftover temp file found: %s", e.Name())
+		}
+	}
+
+	badDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(badDir, ".gitignore"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureGitignore(badDir); err == nil {
+		t.Fatal("expected error when .gitignore is a directory")
+	}
+}

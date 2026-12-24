@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
 var requiredGitignoreEntries = []string{
@@ -47,6 +50,8 @@ func ensureGitignore(dir string) error {
 	existing := ""
 	if data, err := os.ReadFile(path); err == nil {
 		existing = string(data)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read .gitignore: %w", err)
 	}
 	seen := make(map[string]bool)
 	for _, line := range strings.Split(existing, "\n") {
@@ -70,7 +75,7 @@ func ensureGitignore(dir string) error {
 		b.WriteString(entry)
 		b.WriteByte('\n')
 	}
-	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+	if err := atomicfile.Write(path, []byte(b.String()), 0o644); err != nil {
 		return fmt.Errorf("write .gitignore: %w", err)
 	}
 	return nil
@@ -248,7 +253,8 @@ func (w *CommitWorker) Flush(ctx context.Context) error {
 		return nil
 	}
 	events := w.totalEvents
-	projects := len(w.dirtyRepos)
+	repos := w.dirtyRepos
+	projects := len(repos)
 	w.totalEvents = 0
 	w.dirtyRepos = make(map[string]struct{})
 	w.mu.Unlock()
@@ -256,6 +262,16 @@ func (w *CommitWorker) Flush(ctx context.Context) error {
 	msg := fmt.Sprintf("zarah: sync %d event(s) across %d project(s)", events, projects)
 	committed, err := w.repo.CommitProjects(ctx, msg)
 	if err != nil {
+		w.mu.Lock()
+		w.totalEvents += events
+		for k := range repos {
+			w.dirtyRepos[k] = struct{}{}
+		}
+		w.mu.Unlock()
+		select {
+		case w.notifyCh <- struct{}{}:
+		default:
+		}
 		return err
 	}
 	if committed {

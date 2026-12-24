@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -79,5 +81,42 @@ func TestReconcilerOutOfOrderConvergenceAndDedup(t *testing.T) {
 	actBytes, _ := memory.RenderState(actual)
 	if string(expBytes) != string(actBytes) {
 		t.Fatalf("converged state mismatch:\nGOT:\n%s\nWANT:\n%s", string(actBytes), string(expBytes))
+	}
+}
+
+func TestReconcilerTargetsSingleRepo(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	defer idx.Close()
+	if _, err := idx.RebuildAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Place a malformed log in an unrelated repo; SyncIncremental would fail on it.
+	badLogDir := filepath.Join(dataDir, "projects", "repob-000000000002", "log")
+	if err := os.MkdirAll(badLogDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badLogDir, "2026-12-24.md"), []byte("<!-- zarah:event id=broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	rec := newReconciler(store, idx, nil, func() time.Time { return now })
+	ev := makeTestSpoolEvent(t, "repoa-000000000001", "machine-a", memory.EventDecision, "Targeted update keyword pelican", now)
+	res, _, err := rec.ApplyBatch(context.Background(), []spool.SpoolEvent{ev})
+	if err != nil {
+		t.Fatalf("ApplyBatch failed due to unrelated repo: %v", err)
+	}
+	if res[0].Status != "applied" {
+		t.Fatalf("expected applied, got %+v", res[0])
+	}
+	hits, err := idx.Search(context.Background(), index.SearchRequest{Query: "pelican", RepoID: "repoa-000000000001"})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("expected targeted hit for repoA, got %+v err=%v", hits, err)
 	}
 }

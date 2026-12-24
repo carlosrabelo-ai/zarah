@@ -126,13 +126,21 @@ func (s *Server) Handler() http.Handler {
 	return s.mux
 }
 
-// ListenAndServe runs the HTTP server until ctx is canceled, shutting down gracefully.
-func (s *Server) ListenAndServe(ctx context.Context) error {
-	httpSrv := &http.Server{
+func (s *Server) newHTTPServer() *http.Server {
+	return &http.Server{
 		Addr:              s.listen,
 		Handler:           s.mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
+}
+
+// ListenAndServe runs the HTTP server until ctx is canceled, shutting down gracefully.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	httpSrv := s.newHTTPServer()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -162,15 +170,15 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 }
 
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
-	expected := []byte(s.token)
+	expectedDigest := sha256.Sum256([]byte(s.token))
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		if !strings.HasPrefix(auth, "Bearer ") {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
-		provided := []byte(strings.TrimPrefix(auth, "Bearer "))
-		if len(provided) != len(expected) || subtle.ConstantTimeCompare(provided, expected) != 1 {
+		providedDigest := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
+		if subtle.ConstantTimeCompare(providedDigest[:], expectedDigest[:]) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}

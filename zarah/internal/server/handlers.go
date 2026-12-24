@@ -10,7 +10,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/bootstrap"
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
@@ -159,8 +161,33 @@ func (s *Server) handlePutHandoff(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repo_id mismatch"})
 		return
 	}
-	if doc.CreatedAt == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "created_at is required"})
+	newTime, err := time.Parse(time.RFC3339, doc.CreatedAt)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "created_at must be a valid RFC3339 timestamp"})
+		return
+	}
+	if _, err := time.Parse(time.RFC3339, doc.ExpiresAt); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expires_at must be a valid RFC3339 timestamp"})
+		return
+	}
+	if len(doc.FromAgent) > 64 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "from_agent exceeds maximum length of 64 bytes"})
+		return
+	}
+	if len(doc.Summary) > handoff.MaxFieldBytes {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("summary exceeds maximum length of %d bytes", handoff.MaxFieldBytes)})
+		return
+	}
+	if len(doc.NextStep) > handoff.MaxFieldBytes {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("next_step exceeds maximum length of %d bytes", handoff.MaxFieldBytes)})
+		return
+	}
+	if len(doc.Branch) > 256 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "branch exceeds maximum length of 256 bytes"})
+		return
+	}
+	if bootstrap.ContainsSecret(doc.Summary) || bootstrap.ContainsSecret(doc.NextStep) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "handoff contains secret pattern"})
 		return
 	}
 
@@ -179,7 +206,7 @@ func (s *Server) handlePutHandoff(w http.ResponseWriter, r *http.Request) {
 		}
 		if ok {
 			existingCreated = existing.CreatedAt
-			if doc.CreatedAt < existing.CreatedAt {
+			if existTime, pErr := time.Parse(time.RFC3339, existing.CreatedAt); pErr == nil && newTime.UTC().Before(existTime.UTC()) {
 				return nil
 			}
 		}
@@ -213,16 +240,33 @@ func loadHandoffUnlocked(store *memory.Store, repoID string) (handoff.HandoffDoc
 }
 
 func (s *Server) handlePostSearch(w http.ResponseWriter, r *http.Request) {
+	const maxSearchBodyBytes = 64 << 10
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSearchBodyBytes))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{
+				"error": fmt.Sprintf("request body exceeds %d bytes", maxSearchBodyBytes),
+			})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
+		return
+	}
 	var req struct {
 		Query  string   `json:"query"`
 		RepoID string   `json:"repo_id"`
 		Types  []string `json:"types"`
 		Limit  int      `json:"limit"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid json: %v", err)})
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unexpected trailing json data"})
 		return
 	}
 	if strings.TrimSpace(req.Query) == "" {

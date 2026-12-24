@@ -226,7 +226,7 @@ func (r *reconciler) applyRepoGroup(ctx context.Context, repoID string, items []
 						return 0, err
 					}
 				}
-				if _, err := r.idx.SyncIncremental(ctx); err != nil {
+				if err := r.idx.UpsertStateFile(ctx, repoID); err != nil {
 					return 0, err
 				}
 			}

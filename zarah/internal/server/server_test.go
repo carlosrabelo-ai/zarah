@@ -457,3 +457,97 @@ func TestConcurrentThreeMachineConvergence(t *testing.T) {
 		t.Fatal("expected clean git commit after concurrent pushes")
 	}
 }
+
+func TestRequireAuthConstantTimeDigest(t *testing.T) {
+	srv, _, _, _ := newTestServer(t, time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))
+
+	httpSrv := srv.newHTTPServer()
+	if httpSrv.ReadHeaderTimeout != 10*time.Second || httpSrv.ReadTimeout != 30*time.Second || httpSrv.WriteTimeout != 30*time.Second || httpSrv.IdleTimeout != 60*time.Second || httpSrv.MaxHeaderBytes != 1<<20 {
+		t.Fatalf("unexpected http.Server timeouts/limits: %+v", httpSrv)
+	}
+
+	for _, tok := range []string{"", "short", testServerToken + "extra", "wrong-length-token"} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/status", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("token %q got code=%d, want 401", tok, rec.Code)
+		}
+	}
+}
+
+func TestPutHandoffRFC3339ValidationAndLWW(t *testing.T) {
+	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	srv, _, _, _ := newTestServer(t, now)
+	repoID := "demo-000000000001"
+
+	cases := []struct {
+		name string
+		doc  handoff.HandoffDoc
+	}{
+		{"invalid created_at", handoff.HandoffDoc{SchemaVersion: 1, RepoID: repoID, CreatedAt: "zzzz", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}},
+		{"invalid expires_at", handoff.HandoffDoc{SchemaVersion: 1, RepoID: repoID, CreatedAt: now.Format(time.RFC3339), ExpiresAt: "nope"}},
+		{"oversize summary", handoff.HandoffDoc{SchemaVersion: 1, RepoID: repoID, CreatedAt: now.Format(time.RFC3339), ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), Summary: strings.Repeat("a", handoff.MaxFieldBytes+1)}},
+		{"secret in summary", handoff.HandoffDoc{SchemaVersion: 1, RepoID: repoID, CreatedAt: now.Format(time.RFC3339), ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), Summary: "key AKIAIOSFODNN7EXAMPLE"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := json.Marshal(tc.doc)
+			req := httptest.NewRequest(http.MethodPut, "/v1/projects/"+repoID+"/handoff", bytes.NewReader(b))
+			req.Header.Set("Authorization", "Bearer "+testServerToken)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s got code=%d body=%s, want 400", tc.name, rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	// Seed 22:00:00Z, then send 19:00:00-04:00 (23:00:00Z, newer UTC despite smaller lexical string).
+	first := handoff.HandoffDoc{
+		SchemaVersion: 1, RepoID: repoID, FromAgent: "a",
+		CreatedAt: "2026-12-24T22:00:00Z", ExpiresAt: "2026-12-25T22:00:00Z", Summary: "Older UTC",
+	}
+	b, _ := json.Marshal(first)
+	req := httptest.NewRequest(http.MethodPut, "/v1/projects/"+repoID+"/handoff", bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+testServerToken)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"updated":true`) {
+		t.Fatalf("first put failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	newerTZ := first
+	newerTZ.CreatedAt = "2026-12-24T19:00:00-04:00"
+	newerTZ.Summary = "Newer UTC via offset"
+	b, _ = json.Marshal(newerTZ)
+	req = httptest.NewRequest(http.MethodPut, "/v1/projects/"+repoID+"/handoff", bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+testServerToken)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"updated":true`) {
+		t.Fatalf("expected non-UTC newer handoff accepted, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPostSearch413AndTrailingJSON(t *testing.T) {
+	srv, _, _, _ := newTestServer(t, time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))
+
+	big := bytes.Repeat([]byte("x"), (64<<10)+10)
+	req := httptest.NewRequest(http.MethodPost, "/v1/search", bytes.NewReader(big))
+	req.Header.Set("Authorization", "Bearer "+testServerToken)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize search got code=%d body=%s, want 413", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/search", strings.NewReader(`{"query":"go"} {}`))
+	req.Header.Set("Authorization", "Bearer "+testServerToken)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "trailing") {
+		t.Fatalf("trailing json search got code=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+}
