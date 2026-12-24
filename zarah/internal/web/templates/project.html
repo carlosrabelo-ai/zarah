@@ -1,0 +1,60 @@
+{{define "content"}}
+<p><a href="/web/">&larr; Projects</a></p>
+<h1 class="mono">{{.RepoID}}</h1>
+<div class="card meta">
+  <span>Revision: <strong>{{.Doc.Frontmatter.Revision}}</strong></span>
+  <span>Tokens: <strong>{{.Doc.Frontmatter.TokenEstimate}} / {{.Doc.Frontmatter.TokenBudget}}</strong></span>
+  <span>Updated: <span class="mono">{{.Doc.Frontmatter.UpdatedAt}}</span></span>
+  {{if .Doc.Frontmatter.RemoteURL}}<span>Remote: <span class="mono">{{.Doc.Frontmatter.RemoteURL}}</span></span>{{end}}
+</div>
+
+{{if .ActiveHandoff}}
+<div class="card">
+  <h2>Active Handoff <span class="badge">{{.ActiveHandoff.FromAgent}}</span></h2>
+  <p><strong>Current Task:</strong> {{.ActiveHandoff.Summary}}</p>
+  <p><strong>Next Immediate Action:</strong> {{.ActiveHandoff.NextStep}}</p>
+  {{if .ActiveHandoff.Branch}}<p class="muted">Branch: <span class="mono">{{.ActiveHandoff.Branch}}</span></p>{{end}}
+  {{if .ActiveHandoff.ModifiedFiles}}
+  <ul class="items mono">
+    {{range .ActiveHandoff.ModifiedFiles}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{end}}
+</div>
+{{end}}
+
+<div class="card">
+  <h2>Active Decisions</h2>
+  {{if .Doc.Decisions}}
+  <ul class="items">
+    {{range .Doc.Decisions}}<li><span class="badge">{{.Type}}</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+  </ul>
+  {{else}}<p class="muted">None.</p>{{end}}
+</div>
+
+<div class="card">
+  <h2>Current State &amp; Next Steps</h2>
+  {{if .Doc.CurrentAndNext}}
+  <ul class="items">
+    {{range .Doc.CurrentAndNext}}<li><span class="badge">{{.Type}}</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+  </ul>
+  {{else}}<p class="muted">None.</p>{{end}}
+</div>
+
+<div class="card">
+  <h2>Dead Ends / Do Not Retry</h2>
+  {{if .Doc.DeadEnds}}
+  <ul class="items">
+    {{range .Doc.DeadEnds}}<li><span class="badge">FAILED</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+  </ul>
+  {{else}}<p class="muted">None.</p>{{end}}
+</div>
+
+<div class="card">
+  <h2>Daily Logs</h2>
+  {{if .LogDates}}
+  <ul class="items mono">
+    {{range .LogDates}}<li><a href="/web/projects/{{$.RepoID}}/log/{{.}}">{{.}}</a></li>{{end}}
+  </ul>
+  {{else}}<p class="muted">No log files yet.</p>{{end}}
+</div>
+{{end}}

@@ -1,0 +1,28 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — zarah</title>
+  <link rel="stylesheet" href="/web/static/style.css">
+</head>
+<body>
+  <header>
+    <nav>
+      <a href="/web/">zarah</a>
+      {{if .ShowNav}}
+      <a href="/web/">Projects</a>
+      <a href="/web/search">Search</a>
+      {{end}}
+    </nav>
+    {{if .ShowNav}}
+    <form method="post" action="/web/logout">
+      <button type="submit" class="link-btn">Sign out</button>
+    </form>
+    {{end}}
+  </header>
+  <main>
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

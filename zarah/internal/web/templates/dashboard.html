@@ -1,0 +1,35 @@
+{{define "content"}}
+<h1>Projects</h1>
+<div class="card">
+  {{if .Projects}}
+  <table>
+    <thead>
+      <tr>
+        <th>Project</th>
+        <th>Revision</th>
+        <th>Tokens</th>
+        <th>Handoff</th>
+        <th>Updated</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Projects}}
+      <tr>
+        <td>
+          <a class="mono" href="/web/projects/{{.RepoID}}">{{.RepoID}}</a>
+          {{if .IsGlobal}}<span class="badge">global</span>{{end}}
+        </td>
+        <td>{{.Revision}}</td>
+        <td>{{.TokenEstimate}} / {{.TokenBudget}}</td>
+        <td>{{if .HasActiveHandoff}}<span class="badge">active</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="muted mono">{{.UpdatedAt}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No projects found.</p>
+  {{end}}
+</div>
+<p class="muted">Indexed events: {{.IndexedEvents}} · Version: {{.Version}}</p>
+{{end}}

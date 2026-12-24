@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 )
 
 const testWebToken = "0123456789abcdef0123456789abcdef"
@@ -110,5 +114,129 @@ func TestLoginCookieAndLogoutFlow(t *testing.T) {
 	outCookies := rec.Result().Cookies()
 	if len(outCookies) != 1 || outCookies[0].MaxAge >= 0 {
 		t.Fatalf("expected expired cookie on logout, got %+v", outCookies)
+	}
+}
+
+func newTestWebHandler(t *testing.T, now time.Time) (http.Handler, *http.Cookie, *memory.Store, *index.Index) {
+	t.Helper()
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = idx.Close() })
+
+	h, err := NewHandler(Options{
+		DataDir: dataDir,
+		Token:   testWebToken,
+		Version: "test",
+		Store:   store,
+		Index:   idx,
+		Now:     func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	form := url.Values{"token": {testWebToken}}
+	req := httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return h, rec.Result().Cookies()[0], store, idx
+}
+
+func TestDashboardProjectAndLogPages(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, _ := newTestWebHandler(t, now)
+
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    "demo-000000000001",
+		Type:      memory.EventDecision,
+		Content:   "Use embedded HTML templates",
+		Tags:      []string{"web"},
+		MachineID: "dev",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Append project: %v", err)
+	}
+	if _, err := store.Append(memory.AppendRequest{
+		RepoID:    "_global",
+		Type:      memory.EventDecision,
+		Content:   "Prefer concise Go code",
+		MachineID: "dev",
+		Now:       now.Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("Append _global: %v", err)
+	}
+	if _, err := handoff.Capture(store, handoff.CaptureOptions{
+		RepoID:    "demo-000000000001",
+		FromAgent: "claude-code",
+		Summary:   "Active UI review",
+		NextStep:  "Verify CSP headers",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Capture handoff: %v", err)
+	}
+
+	// Dashboard pins _global first even though older.
+	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dashboard got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	globalPos := strings.Index(body, "/web/projects/_global")
+	demoPos := strings.Index(body, "/web/projects/demo-000000000001")
+	if globalPos < 0 || demoPos < 0 || globalPos > demoPos {
+		t.Fatalf("_global must be pinned before project (global=%d demo=%d)", globalPos, demoPos)
+	}
+
+	// Project page shows state section and active handoff card.
+	req = httptest.NewRequest(http.MethodGet, "/web/projects/demo-000000000001", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Use embedded HTML templates") || !strings.Contains(rec.Body.String(), "Active UI review") {
+		t.Fatalf("project page got %d:\n%s", rec.Code, rec.Body.String())
+	}
+
+	// Log page renders events.
+	req = httptest.NewRequest(http.MethodGet, "/web/projects/demo-000000000001/log/2026-12-24", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Use embedded HTML templates") {
+		t.Fatalf("log page got %d:\n%s", rec.Code, rec.Body.String())
+	}
+
+	// Static CSS works without auth.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/static/style.css", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("style.css got %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestPathTraversalRejected400(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, cookie, _, _ := newTestWebHandler(t, now)
+
+	for _, target := range []string{
+		"/web/projects/../etc/passwd",
+		"/web/projects/%2e%2e/etc/passwd",
+		"/web/projects/demo-000000000001/log/2026-99-99",
+		"/web/projects/demo-000000000001/log/not-a-date",
+		"/web/projects/INVALID",
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s got code=%d, want 400", target, rec.Code)
+		}
 	}
 }

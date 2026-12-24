@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="card">
+  <h1>Sign in to zarah</h1>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <form method="post" action="/web/login">
+    <label for="token">Bearer token</label><br>
+    <input id="token" type="password" name="token" required>
+    <button type="submit">Sign in</button>
+  </form>
+</div>
+{{end}}

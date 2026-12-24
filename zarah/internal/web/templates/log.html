@@ -1,0 +1,30 @@
+{{define "content"}}
+<p><a href="/web/projects/{{.RepoID}}">&larr; {{.RepoID}}</a></p>
+<h1>Log <span class="mono">{{.Date}}</span></h1>
+<div class="card">
+  {{if .Events}}
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Type</th>
+        <th>Content</th>
+        <th>Machine</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Events}}
+      <tr>
+        <td class="mono muted">{{.Timestamp}}</td>
+        <td><span class="badge">{{.Type}}</span></td>
+        <td>{{.Content}}{{if .Tags}} <span class="muted">[{{.Tags}}]</span>{{end}}</td>
+        <td class="mono muted">{{.MachineID}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No events recorded for this date.</p>
+  {{end}}
+</div>
+{{end}}

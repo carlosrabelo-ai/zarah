@@ -1,0 +1,336 @@
+package web
+
+import (
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
+	"github.com/carlosrabelo/zarah/zarah/internal/index"
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
+	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+)
+
+//go:embed templates/*.html static/*.css
+var assets embed.FS
+
+var datePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// Options configures the embedded read-only Web console.
+type Options struct {
+	DataDir string
+	Token   string
+	Version string
+	Store   *memory.Store
+	Index   *index.Index
+	Now     func() time.Time
+}
+
+type console struct {
+	dataDir string
+	version string
+	store   *memory.Store
+	idx     *index.Index
+	now     func() time.Time
+	auth    *sessionAuth
+	tmpls   map[string]*template.Template
+}
+
+// NewHandler returns an http.Handler serving the read-only console mounted at /web/.
+func NewHandler(opts Options) (http.Handler, error) {
+	if len(opts.Token) == 0 {
+		return nil, errors.New("web console requires a non-empty bearer token")
+	}
+	if opts.Version == "" {
+		opts.Version = "dev"
+	}
+	if opts.Now == nil {
+		opts.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if opts.Store == nil {
+		opts.Store = memory.NewStore(opts.DataDir, memory.DefaultCompactionConfig(), 0)
+	}
+
+	pageNames := []string{"login", "dashboard", "project", "log"}
+	tmpls := make(map[string]*template.Template, len(pageNames))
+	for _, name := range pageNames {
+		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, err)
+		}
+		tmpls[name] = t
+	}
+
+	c := &console{
+		dataDir: opts.DataDir,
+		version: opts.Version,
+		store:   opts.Store,
+		idx:     opts.Index,
+		now:     opts.Now,
+		tmpls:   tmpls,
+	}
+	c.auth = newSessionAuth(opts.Token, opts.Now, c.renderLogin)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /web/static/style.css", c.handleStyleCSS)
+	mux.HandleFunc("GET /web/login", c.auth.handleLoginGet)
+	mux.HandleFunc("POST /web/login", c.auth.handleLoginPost)
+	mux.HandleFunc("POST /web/logout", c.auth.requireSession(c.auth.handleLogout))
+	mux.HandleFunc("GET /web/{$}", c.auth.requireSession(c.handleDashboard))
+	mux.HandleFunc("GET /web/projects/{repoID}", c.auth.requireSession(c.handleProject))
+	mux.HandleFunc("GET /web/projects/{repoID}/log/{date}", c.auth.requireSession(c.handleLog))
+
+	return applySecurityHeaders(rejectTraversal(mux)), nil
+}
+
+// rejectTraversal blocks any dot-dot traversal BEFORE http.ServeMux cleans paths.
+func rejectTraversal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := strings.ToLower(r.URL.RawPath)
+		path := strings.ToLower(r.URL.Path)
+		if strings.Contains(raw, "..") || strings.Contains(raw, "%2e%2e") ||
+			strings.Contains(path, "..") || strings.Contains(path, "%2e%2e") ||
+			strings.Contains(strings.ToLower(r.RequestURI), "%2e%2e") ||
+			strings.Contains(r.RequestURI, "..") {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (c *console) renderPage(w http.ResponseWriter, status int, name string, data any) {
+	t, ok := c.tmpls[name]
+	if !ok {
+		http.Error(w, "template not found", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := t.ExecuteTemplate(w, "layout", data); err != nil {
+		return
+	}
+}
+
+func (c *console) renderLogin(w http.ResponseWriter, status int, errMsg string) {
+	c.renderPage(w, status, "login", struct {
+		Title   string
+		ShowNav bool
+		Error   string
+	}{Title: "Sign in", ShowNav: false, Error: errMsg})
+}
+
+func (c *console) handleStyleCSS(w http.ResponseWriter, _ *http.Request) {
+	data, err := assets.ReadFile("static/style.css")
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+type projectSummary struct {
+	RepoID           string
+	IsGlobal         bool
+	Revision         uint64
+	TokenEstimate    int
+	TokenBudget      int
+	UpdatedAt        string
+	HasActiveHandoff bool
+}
+
+func (c *console) activeHandoff(repoID string) *handoff.HandoffDoc {
+	doc, ok, err := handoff.Load(c.store, repoID)
+	if err != nil || !ok || doc.Consumed {
+		return nil
+	}
+	exp, err := time.Parse(time.RFC3339, doc.ExpiresAt)
+	if err != nil || c.now().UTC().After(exp) {
+		return nil
+	}
+	return &doc
+}
+
+func (c *console) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	var projects []projectSummary
+	entries, err := os.ReadDir(filepath.Join(c.dataDir, "projects"))
+	if err == nil {
+		for _, e := range entries {
+			if !e.IsDir() || !projectid.IsValidRepoID(e.Name()) {
+				continue
+			}
+			repoID := e.Name()
+			ps := projectSummary{
+				RepoID:           repoID,
+				IsGlobal:         repoID == projectid.GlobalRepoID,
+				HasActiveHandoff: c.activeHandoff(repoID) != nil,
+			}
+			if doc, ok, lErr := c.store.LoadState(repoID); lErr == nil && ok {
+				ps.Revision = doc.Frontmatter.Revision
+				ps.TokenEstimate = doc.Frontmatter.TokenEstimate
+				ps.TokenBudget = doc.Frontmatter.TokenBudget
+				ps.UpdatedAt = doc.Frontmatter.UpdatedAt
+			}
+			projects = append(projects, ps)
+		}
+	}
+
+	sort.Slice(projects, func(i, j int) bool {
+		if projects[i].IsGlobal != projects[j].IsGlobal {
+			return projects[i].IsGlobal
+		}
+		if projects[i].UpdatedAt != projects[j].UpdatedAt {
+			return projects[i].UpdatedAt > projects[j].UpdatedAt
+		}
+		return projects[i].RepoID < projects[j].RepoID
+	})
+
+	indexed := 0
+	if c.idx != nil {
+		if n, iErr := c.idx.EventCount(r.Context()); iErr == nil {
+			indexed = n
+		}
+	}
+
+	c.renderPage(w, http.StatusOK, "dashboard", struct {
+		Title         string
+		ShowNav       bool
+		Projects      []projectSummary
+		IndexedEvents int
+		Version       string
+	}{
+		Title:         "Projects",
+		ShowNav:       true,
+		Projects:      projects,
+		IndexedEvents: indexed,
+		Version:       c.version,
+	})
+}
+
+func (c *console) listLogDates(repoID string) []string {
+	entries, err := os.ReadDir(c.store.LogDir(repoID))
+	if err != nil {
+		return nil
+	}
+	var dates []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		d := strings.TrimSuffix(e.Name(), ".md")
+		if datePattern.MatchString(d) {
+			dates = append(dates, d)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
+	return dates
+}
+
+func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
+	repoID := r.PathValue("repoID")
+	if !projectid.IsValidRepoID(repoID) {
+		http.Error(w, "invalid repo_id", http.StatusBadRequest)
+		return
+	}
+	doc, ok, err := c.store.LoadState(repoID)
+	if err != nil {
+		http.Error(w, "failed to read project state", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	c.renderPage(w, http.StatusOK, "project", struct {
+		Title         string
+		ShowNav       bool
+		RepoID        string
+		Doc           memory.StateDoc
+		ActiveHandoff *handoff.HandoffDoc
+		LogDates      []string
+	}{
+		Title:         repoID,
+		ShowNav:       true,
+		RepoID:        repoID,
+		Doc:           doc,
+		ActiveHandoff: c.activeHandoff(repoID),
+		LogDates:      c.listLogDates(repoID),
+	})
+}
+
+type logEventRow struct {
+	Timestamp string
+	Type      memory.EventType
+	Content   string
+	Tags      string
+	MachineID string
+}
+
+func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
+	repoID := r.PathValue("repoID")
+	if !projectid.IsValidRepoID(repoID) {
+		http.Error(w, "invalid repo_id", http.StatusBadRequest)
+		return
+	}
+	date := r.PathValue("date")
+	if !datePattern.MatchString(date) {
+		http.Error(w, "invalid date", http.StatusBadRequest)
+		return
+	}
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		http.Error(w, "invalid date", http.StatusBadRequest)
+		return
+	}
+
+	path := filepath.Join(c.store.LogDir(repoID), date+".md")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "failed to read log", http.StatusInternalServerError)
+		return
+	}
+	events, err := memory.ParseLogFile(raw, repoID)
+	if err != nil {
+		http.Error(w, "corrupt log file", http.StatusInternalServerError)
+		return
+	}
+
+	rows := make([]logEventRow, 0, len(events))
+	for _, ev := range events {
+		rows = append(rows, logEventRow{
+			Timestamp: ev.Timestamp.UTC().Format(time.RFC3339),
+			Type:      ev.Type,
+			Content:   ev.Content,
+			Tags:      strings.Join(ev.Tags, ","),
+			MachineID: ev.MachineID,
+		})
+	}
+
+	c.renderPage(w, http.StatusOK, "log", struct {
+		Title   string
+		ShowNav bool
+		RepoID  string
+		Date    string
+		Events  []logEventRow
+	}{
+		Title:   repoID + " " + date,
+		ShowNav: true,
+		RepoID:  repoID,
+		Date:    date,
+		Events:  rows,
+	})
+}
