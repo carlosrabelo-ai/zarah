@@ -1,0 +1,172 @@
+package handoff
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
+)
+
+func TestHandoffRoundTripAnd400TokenCeiling(t *testing.T) {
+	base := HandoffDoc{
+		SchemaVersion:   SchemaVersion,
+		RepoID:          "zarah-3a9f12c04e8b",
+		FromAgent:       "claude-code",
+		CreatedAt:       "2026-12-24T10:15:00Z",
+		ExpiresAt:       "2026-12-27T10:15:00Z",
+		Branch:          "feat/auth-refresh",
+		DirtyFilesCount: 2,
+		Consumed:        false,
+		Summary:         "Refactoring session cookie signing to HMAC-SHA256.",
+		ModifiedFiles:   []string{"zarah/internal/server/auth.go", "zarah/internal/server/auth_test.go"},
+		NextStep:        "Fix the failing expiry test in TestCookieExpiry.",
+	}
+	raw, err := Render(base)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if len(raw) > MaxBytes {
+		t.Fatalf("rendered %d bytes > %d", len(raw), MaxBytes)
+	}
+	got, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got.RepoID != base.RepoID || got.FromAgent != base.FromAgent || got.Summary != base.Summary || got.NextStep != base.NextStep || len(got.ModifiedFiles) != 2 {
+		t.Fatalf("round-trip mismatch:\ngot=%+v\nwant=%+v", got, base)
+	}
+
+	// Force truncation: long files list + long summary + long next step.
+	big := base
+	big.ModifiedFiles = nil
+	for i := 0; i < 15; i++ {
+		big.ModifiedFiles = append(big.ModifiedFiles, "very/deeply/nested/directory/structure/for/testing/truncation/file_number_long_name.go")
+	}
+	big.Summary = strings.Repeat("summary ", 120)
+	big.NextStep = strings.Repeat("nextstep ", 120)
+
+	truncatedRaw, err := Render(big)
+	if err != nil {
+		t.Fatalf("Render oversized: %v", err)
+	}
+	if len(truncatedRaw) > MaxBytes {
+		t.Fatalf("truncated length %d exceeds MaxBytes %d", len(truncatedRaw), MaxBytes)
+	}
+	truncDoc, err := Parse(truncatedRaw)
+	if err != nil {
+		t.Fatalf("Parse truncated: %v", err)
+	}
+	if len(truncDoc.ModifiedFiles) != 0 {
+		t.Fatalf("expected ModifiedFiles dropped first, got %d", len(truncDoc.ModifiedFiles))
+	}
+	if !strings.HasSuffix(truncDoc.Summary, "...") && len(truncDoc.Summary) > 0 {
+		t.Fatalf("expected Summary truncated with ellipsis, got %q", truncDoc.Summary)
+	}
+}
+
+func TestConsumeOnceAndTTLExpiry(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	repoID := "demo-000000000001"
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
+	if _, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "claude-code",
+		Summary:   "Working on handoff",
+		NextStep:  "Run tests",
+		TTLHours:  2,
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+
+	first, ok, err := Consume(store, repoID, now.Add(time.Hour))
+	if err != nil || !ok {
+		t.Fatalf("first Consume: ok=%v err=%v", ok, err)
+	}
+	if !first.Consumed || first.FromAgent != "claude-code" {
+		t.Fatalf("unexpected consumed doc: %+v", first)
+	}
+
+	if _, ok, err := Consume(store, repoID, now.Add(time.Hour)); err != nil || ok {
+		t.Fatalf("second Consume must return false: ok=%v err=%v", ok, err)
+	}
+
+	// Capture again and check expiry.
+	if _, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "codex",
+		Summary:   "Expiring work",
+		NextStep:  "Verify",
+		TTLHours:  1,
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("second Capture: %v", err)
+	}
+	if _, ok, err := Consume(store, repoID, now.Add(2*time.Hour)); err != nil || ok {
+		t.Fatalf("expired Consume must return false: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestCaptureReadsOnlyPathsNeverDiffs(t *testing.T) {
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmdArgs := append([]string{"-C", repoDir}, args...)
+		cmd := exec.Command("git", cmdArgs...)
+		cmd.Env = append(os.Environ(),
+			"GIT_TERMINAL_PROMPT=0",
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	runGit("checkout", "-b", "feat/handoff-test")
+	target := filepath.Join(repoDir, "auth.go")
+	if err := os.WriteFile(target, []byte("package auth\n"), 0o644); err != nil {
+		t.Fatalf("write auth.go: %v", err)
+	}
+	runGit("add", "auth.go")
+	runGit("commit", "-m", "init")
+	// Modify file with secret content that must NEVER appear in handoff.md.
+	if err := os.WriteFile(target, []byte("package auth\nconst apiKey = \"sk-super-secret-value-never-leak\"\n"), 0o644); err != nil {
+		t.Fatalf("modify auth.go: %v", err)
+	}
+
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	doc, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    "demo-000000000001",
+		RootDir:   repoDir,
+		FromAgent: "claude-code",
+		Summary:   "Editing auth module",
+		NextStep:  "Run unit tests",
+		Now:       time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+	if doc.Branch != "feat/handoff-test" || doc.DirtyFilesCount != 1 || len(doc.ModifiedFiles) != 1 || doc.ModifiedFiles[0] != "auth.go" {
+		t.Fatalf("unexpected git snapshot in doc: %+v", doc)
+	}
+	raw, err := os.ReadFile(Path(store, doc.RepoID))
+	if err != nil {
+		t.Fatalf("read handoff.md: %v", err)
+	}
+	if strings.Contains(string(raw), "sk-super-secret-value-never-leak") {
+		t.Fatalf("handoff.md leaked file content:\n%s", string(raw))
+	}
+}

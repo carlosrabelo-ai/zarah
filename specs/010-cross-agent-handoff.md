@@ -1,6 +1,6 @@
 # 010 — Cross-agent handoff
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `004, 006, 007, 008`
 
 ## Goal
@@ -183,7 +183,7 @@ zarah handoff clear [--project <dir>] [--repo-id <id>]
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 010.1 Implement `handoff.md` codec and local lifecycle — add `zarah/internal/handoff/handoff.go` (`Render`, `Parse`, `Capture`, `Load`, `Consume`, `Clear`, 400-token truncation, path-only Git status) and unit tests; verify tests pass.
+- [x] 010.1 Implement `handoff.md` codec and local lifecycle — add `zarah/internal/handoff/handoff.go` (`Render`, `Parse`, `Capture`, `Load`, `Consume`, `Clear`, 400-token truncation, path-only Git status) and unit tests; verify tests pass.
 - [ ] 010.2 Register `memory_handoff` MCP tool — add `zarah/internal/handoff/mcp.go` registering the 4th tool via `mcp.Server.RegisterTool` with `TestMCPMemoryHandoffTool`; verify tests pass.
 - [ ] 010.3 Wire handoff callbacks into lifecycle hooks — connect `hooks.HandoffHooks` to `handoff.Capture` and `handoff.Consume` with `TestHookSessionEndToSessionStartHandoff`; verify tests pass.
 - [ ] 010.4 Update plugin templates with `memory_handoff` — update `zarah/internal/plugins/templates.go` and add `TestPluginTemplatesIncludeMemoryHandoff`; verify `go test -v ./zarah/internal/plugins/...` passes.
