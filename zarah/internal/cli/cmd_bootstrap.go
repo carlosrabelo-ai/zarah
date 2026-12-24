@@ -9,6 +9,7 @@ import (
 
 	"github.com/carlosrabelo/zarah/zarah/internal/bootstrap"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
+	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
 
@@ -58,12 +59,23 @@ func runBootstrap(global GlobalOptions, args []string, stdout, stderr io.Writer)
 		defer idx.Close()
 	}
 
+	var onAppend func(ev memory.Event, remoteURL string) error
+	if cfg.Sync.Enabled {
+		onAppend = func(ev memory.Event, remoteURL string) error {
+			if err := enqueueSpoolEvent(cfg.DataDir, ev, remoteURL); err != nil {
+				fmt.Fprintf(stderr, "zarah bootstrap: warning: enqueue spool: %v\n", err)
+			}
+			return nil
+		}
+	}
+
 	report, err := bootstrap.Run(context.Background(), bootstrap.Options{
 		ProjectDir: projectDir,
 		DataDir:    cfg.DataDir,
 		MachineID:  cfg.MachineID,
 		MaxCommits: commits,
 		DryRun:     dryRun,
+		OnAppend:   onAppend,
 	}, newStoreFromConfig(cfg), idx)
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah bootstrap: %v\n", err)

@@ -22,6 +22,7 @@ type Options struct {
 	MachineID  string
 	MaxCommits int // clamped to [0, 50]; callers supply DefaultMaxCommits when desired
 	DryRun     bool
+	OnAppend   func(ev memory.Event, remoteURL string) error
 	Now        func() time.Time
 }
 
@@ -130,6 +131,11 @@ func Run(ctx context.Context, opts Options, store *memory.Store, idx *index.Inde
 				}
 			} else if uErr := idx.UpsertEvent(ctx, res.Event, res.LogPath); uErr != nil {
 				return Report{}, fmt.Errorf("upsert index event during bootstrap: %w", uErr)
+			}
+		}
+		if opts.OnAppend != nil {
+			if aErr := opts.OnAppend(res.Event, id.RemoteURL); aErr != nil {
+				return Report{}, fmt.Errorf("onAppend hook during bootstrap: %w", aErr)
 			}
 		}
 	}

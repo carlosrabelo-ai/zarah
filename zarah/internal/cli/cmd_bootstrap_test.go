@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/bootstrap"
+	"github.com/carlosrabelo/zarah/zarah/internal/spool"
 )
 
 func initTempBootstrapRepo(t *testing.T) string {
@@ -114,6 +115,32 @@ func TestBootstrapCommand(t *testing.T) {
 		}
 		if second.Appended != 0 || second.Deduplicated != 3 {
 			t.Fatalf("second report = %+v, want appended=0 dedup=3", second)
+		}
+	})
+
+	t.Run("sync enabled enqueues appended seed events into spool", func(t *testing.T) {
+		syncDataDir := t.TempDir()
+		t.Setenv("ZARAH_SYNC_ENABLED", "true")
+		var out, errBuf bytes.Buffer
+		if rc := Run([]string{"--data-dir", syncDataDir, "bootstrap", "--project", repoDir, "--json"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("bootstrap exited %d (stderr=%s)", rc, errBuf.String())
+		}
+		st, err := spool.NewQueue(syncDataDir).Status()
+		if err != nil {
+			t.Fatalf("spool Status: %v", err)
+		}
+		if st.Pending != 3 {
+			t.Fatalf("expected 3 pending spool events, got %+v", st)
+		}
+		// Second run deduplicates, so pending count stays 3.
+		out.Reset()
+		errBuf.Reset()
+		if rc := Run([]string{"--data-dir", syncDataDir, "bootstrap", "--project", repoDir, "--json"}, nil, &out, &errBuf, "test"); rc != exitOK {
+			t.Fatalf("second bootstrap exited %d (stderr=%s)", rc, errBuf.String())
+		}
+		st, _ = spool.NewQueue(syncDataDir).Status()
+		if st.Pending != 3 {
+			t.Fatalf("expected pending=3 after deduplicated rerun, got %+v", st)
 		}
 	})
 }
