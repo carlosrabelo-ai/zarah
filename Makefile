@@ -41,7 +41,7 @@ install: ## Install to ~/.local/bin (requires prior make build-linux)
 uninstall: ## Remove from ~/.local/bin (sudo only if needed)
 	@./.make/uninstall.sh
 
-package: ## Build a .deb into dist/ (requires prior make build-linux)
+package: ## Build .deb packages (zarah and zarah-server) into dist/ (requires prior make build-linux)
 	@./.make/package.sh
 
 install-system: ## Install the .deb system-wide (requires prior make package)

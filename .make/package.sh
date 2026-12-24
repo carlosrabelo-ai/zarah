@@ -55,7 +55,7 @@ mkdir -p "$DIST_DIR"
 rm -rf "$STAGE"
 install -D -m 755 "$SRC" "$STAGE/usr/bin/$BINARY_NAME"
 mkdir -p "$STAGE/DEBIAN"
-chmod 0755 "$STAGE/DEBIAN"
+chmod 0755 "$STAGE" "$STAGE/usr" "$STAGE/usr/bin" "$STAGE/DEBIAN"
 
 cat >"$STAGE/DEBIAN/control" <<EOF
 Package: ${PACKAGE_NAME}
@@ -104,10 +104,14 @@ EOF
 chmod 0644 "$SERVER_STAGE/lib/systemd/system/zarah.service"
 
 cat >"$SERVER_STAGE/etc/zarah/server.env" <<'EOF'
-ZARAH_LISTEN=0.0.0.0:7842
+# Bind locally by default. Change to a VPN interface IP (for example 10.8.0.1:7842)
+# or front with a TLS reverse proxy before exposing beyond localhost.
+ZARAH_LISTEN=127.0.0.1:7842
+# If ZARAH_DATA_DIR is changed, update ReadWritePaths in zarah.service (or a systemd drop-in).
 ZARAH_DATA_DIR=/var/lib/zarah
 ZARAH_COMMIT_INTERVAL=30
-ZARAH_EXTRA_ARGS=--web
+# Add --web to enable the optional read-only Web console at /web/.
+ZARAH_EXTRA_ARGS=
 ZARAH_SERVER_TOKEN=
 EOF
 chmod 0600 "$SERVER_STAGE/etc/zarah/server.env"
@@ -151,7 +155,27 @@ if [ -f /etc/zarah/server.env ]; then
     else
       TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
     fi
-    sed -i "s|^ZARAH_SERVER_TOKEN=[[:space:]]*$|ZARAH_SERVER_TOKEN=${TOKEN}|" /etc/zarah/server.env
+    OLD_UMASK="$(umask)"
+    umask 077
+    TMP_ENV="$(mktemp /etc/zarah/.server.env.XXXXXX)"
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        ZARAH_SERVER_TOKEN=*)
+          if [ -z "$(printf '%s' "${line#ZARAH_SERVER_TOKEN=}" | tr -d '[:space:]')" ]; then
+            printf 'ZARAH_SERVER_TOKEN=%s\n' "$TOKEN"
+          else
+            printf '%s\n' "$line"
+          fi
+          ;;
+        *)
+          printf '%s\n' "$line"
+          ;;
+      esac
+    done < /etc/zarah/server.env > "$TMP_ENV"
+    chmod 0600 "$TMP_ENV"
+    mv -f "$TMP_ENV" /etc/zarah/server.env
+    umask "$OLD_UMASK"
+    unset TOKEN
   fi
 fi
 
