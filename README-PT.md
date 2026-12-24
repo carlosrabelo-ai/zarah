@@ -32,7 +32,7 @@ Uma fronteira rígida de privacidade garante que transcrições brutas, históri
 ### Compilando do Código-Fonte
 
 ```bash
-git clone https://github.com/carlosrabelo/zarah.git
+git clone https://github.com/carlosrabelo-ai/zarah.git
 cd zarah
 make build-linux
 ```
@@ -46,10 +46,19 @@ make uninstall
 
 ### Pacote Debian
 
+`make package` gera tanto `dist/zarah_<version>_<arch>.deb` (CLI para estação de trabalho) quanto `dist/zarah-server_<version>_<arch>.deb` (daemon systemd autocontido de sincronização):
+
 ```bash
 make package
 make install-system
 make uninstall-system
+```
+
+Para instalar o daemon servidor em um host dedicado, revise `/etc/zarah/server.env` (padrão seguro `ZARAH_LISTEN=127.0.0.1:7842` com token Bearer gerado automaticamente) e verifique o serviço:
+
+```bash
+sudo dpkg -i dist/zarah-server_*.deb
+systemctl status zarah
 ```
 
 ## Início Rápido
@@ -79,7 +88,7 @@ zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static bui
 zarah append --global --type DECISION --tag style "Prefer concise idiomatic Go"
 zarah state --project .
 zarah state --global
-zarah search --query "sqlite" --type DECISION --limit 10
+zarah search "sqlite" --type DECISION --limit 10
 zarah reindex
 ```
 
@@ -99,7 +108,7 @@ zarah hook session-start --project . --format text < /dev/null
 zarah hook session-end --project . --format json < /dev/null
 zarah plugin list
 zarah plugin install all
-zarah plugin export claude --out ./zarah-claude-bundle
+zarah plugin export --tool claude --out ./zarah-claude-bundle
 zarah plugin uninstall cursor
 ```
 
@@ -108,6 +117,7 @@ zarah plugin uninstall cursor
 ```bash
 zarah spool status --json
 zarah sync --project . --json
+zarah sync --global --json
 zarah sync --project . --push-only
 zarah sync --project . --pull-only
 ```
@@ -193,7 +203,7 @@ make test              # Executar todos os testes
 make quality           # Formatar, analisar com go vet e testar
 make install           # Instalar binário de release em ~/.local/bin
 make uninstall         # Remover binário de ~/.local/bin
-make package           # Gerar pacote .deb em dist/ (binário em /usr/bin/zarah)
+make package           # Gerar pacotes .deb zarah e zarah-server em dist/
 make install-system    # Instalar o pacote .deb globalmente (dpkg)
 make uninstall-system  # Remover o pacote global do sistema
 ```

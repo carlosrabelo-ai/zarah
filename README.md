@@ -32,7 +32,7 @@ A strict privacy boundary ensures raw transcripts, prompt histories, tool output
 ### Build from Source
 
 ```bash
-git clone https://github.com/carlosrabelo/zarah.git
+git clone https://github.com/carlosrabelo-ai/zarah.git
 cd zarah
 make build-linux
 ```
@@ -46,10 +46,19 @@ make uninstall
 
 ### Debian Package
 
+`make package` builds both `dist/zarah_<version>_<arch>.deb` (workstation CLI) and `dist/zarah-server_<version>_<arch>.deb` (self-contained systemd sync daemon):
+
 ```bash
 make package
 make install-system
 make uninstall-system
+```
+
+To install the server daemon on a dedicated host, configure `/etc/zarah/server.env` (safe default `ZARAH_LISTEN=127.0.0.1:7842` with an auto-generated bearer token), and verify the service:
+
+```bash
+sudo dpkg -i dist/zarah-server_*.deb
+systemctl status zarah
 ```
 
 ## Quick Start
@@ -79,7 +88,7 @@ zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static bui
 zarah append --global --type DECISION --tag style "Prefer concise idiomatic Go"
 zarah state --project .
 zarah state --global
-zarah search --query "sqlite" --type DECISION --limit 10
+zarah search "sqlite" --type DECISION --limit 10
 zarah reindex
 ```
 
@@ -99,7 +108,7 @@ zarah hook session-start --project . --format text < /dev/null
 zarah hook session-end --project . --format json < /dev/null
 zarah plugin list
 zarah plugin install all
-zarah plugin export claude --out ./zarah-claude-bundle
+zarah plugin export --tool claude --out ./zarah-claude-bundle
 zarah plugin uninstall cursor
 ```
 
@@ -108,6 +117,7 @@ zarah plugin uninstall cursor
 ```bash
 zarah spool status --json
 zarah sync --project . --json
+zarah sync --global --json
 zarah sync --project . --push-only
 zarah sync --project . --pull-only
 ```
@@ -193,7 +203,7 @@ make test              # Run all tests
 make quality           # Format, vet, and test
 make install           # Install release binary to ~/.local/bin
 make uninstall         # Remove binary from ~/.local/bin
-make package           # Build .deb into dist/ (binary at /usr/bin/zarah)
+make package           # Build zarah and zarah-server .deb packages into dist/
 make install-system    # Install the .deb system-wide (dpkg)
 make uninstall-system  # Remove the system-wide package
 ```

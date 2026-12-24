@@ -22,20 +22,22 @@ zarah plugin install all
 zarah plugin install claude --dry-run
 
 # Export a standalone shareable bundle
-zarah plugin export antigravity --out ./zarah-antigravity-plugin
-zarah plugin export claude --out ./zarah-claude-plugin
+zarah plugin export --tool antigravity --out ./zarah-antigravity-plugin
+zarah plugin export --tool claude --out ./zarah-claude-plugin
 
 # Remove only zarah-managed entries
 zarah plugin uninstall cursor
 ```
 
-Supported scopes are `--scope user` (default) and `--scope project` where applicable.
+Supported scopes are `--scope user` (default) and `--scope workspace` where applicable.
 
 ## Manual Configuration Reference
 
 ### Antigravity
 
-Isolated plugin bundle layout under `~/.gemini/config/plugins/zarah/` (or `<repo>/.agents/`):
+Isolated plugin bundle layout under `~/.gemini/config/plugins/zarah/` (or `<project>/.agents/plugins/zarah/`).
+
+`mcp_config.json`:
 
 ```json
 {
@@ -48,16 +50,32 @@ Isolated plugin bundle layout under `~/.gemini/config/plugins/zarah/` (or `<repo
 }
 ```
 
-Hook command using strict protojson output:
+`hooks.json`:
 
-```bash
-zarah hook session-start --format antigravity
-zarah hook session-end --format antigravity
+```json
+{
+  "zarah-memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-start --format antigravity",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-end --format antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}
 ```
 
 ### Claude Code
 
-Merge into `~/.claude/settings.json` (or `.claude/settings.json`):
+Merge `mcpServers.zarah` into `~/.claude.json` (or `<project>/.mcp.json`):
 
 ```json
 {
@@ -66,24 +84,33 @@ Merge into `~/.claude/settings.json` (or `.claude/settings.json`):
       "command": "/usr/bin/zarah",
       "args": ["mcp"]
     }
-  },
+  }
+}
+```
+
+Merge hooks into `~/.claude/settings.json` (or `<project>/.claude/settings.json`) using `"Stop"` (not `"SessionEnd"`) with `"timeout": 5`:
+
+```json
+{
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/zarah hook session-start --format claude"
+            "command": "/usr/bin/zarah hook session-start --format claude",
+            "timeout": 5
           }
         ]
       }
     ],
-    "SessionEnd": [
+    "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/zarah hook session-end --format claude"
+            "command": "/usr/bin/zarah hook session-end --format claude",
+            "timeout": 5
           }
         ]
       }
@@ -94,21 +121,75 @@ Merge into `~/.claude/settings.json` (or `.claude/settings.json`):
 
 ### OpenAI Codex CLI
 
-Add a managed block to `~/.codex/config.toml`:
+Add managed blocks to `~/.codex/config.toml` (or `<project>/.codex/config.toml`):
 
 ```toml
+# BEGIN ZARAH MANAGED
 [mcp_servers.zarah]
 command = "/usr/bin/zarah"
 args = ["mcp"]
+# END ZARAH MANAGED
+```
+
+And to `~/.codex/AGENTS.md` (or `<project>/AGENTS.md`):
+
+```markdown
+<!-- BEGIN ZARAH MANAGED -->
+# zarah Persistent Memory
+
+Use `memory_get_state`, `memory_search`, `memory_append`, and `memory_handoff`.
+Never store raw transcripts, prompt histories, tool outputs, or secrets.
+<!-- END ZARAH MANAGED -->
 ```
 
 ### Gemini CLI
 
-Extension layout under `~/.gemini/extensions/zarah/` with `gemini-extension.json`, `GEMINI.md`, and `mcpServers.zarah` pointing to `["mcp"]`.
+Extension layout under `~/.gemini/extensions/zarah/` (or `<project>/.gemini/extensions/zarah/`) with `gemini-extension.json`, `GEMINI.md`, and `hooks/hooks.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-start --format claude",
+        "timeout": 5
+      }
+    ],
+    "SessionEnd": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-end --format claude",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
 
 ### Cursor
 
-Merge `mcpServers.zarah` into `~/.cursor/mcp.json` (or `.cursor/mcp.json`) and keep rule file `.cursor/rules/zarah-memory.mdc` with `alwaysApply: true`.
+Merge `mcpServers.zarah` into `~/.cursor/mcp.json` (or `<project>/.cursor/mcp.json`), keep rule file `rules/zarah-memory.mdc` with `alwaysApply: true`, and merge hooks into `~/.cursor/hooks.json` (or `<project>/.cursor/hooks.json`):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "/usr/bin/zarah hook session-start --format text",
+        "timeout": 5
+      }
+    ],
+    "stop": [
+      {
+        "command": "/usr/bin/zarah hook session-end --format text",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
 
 ## MCP Tools
 

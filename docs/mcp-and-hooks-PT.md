@@ -22,20 +22,22 @@ zarah plugin install all
 zarah plugin install claude --dry-run
 
 # Exportar pacote standalone compartilhável
-zarah plugin export antigravity --out ./zarah-antigravity-plugin
-zarah plugin export claude --out ./zarah-claude-plugin
+zarah plugin export --tool antigravity --out ./zarah-antigravity-plugin
+zarah plugin export --tool claude --out ./zarah-claude-plugin
 
 # Remover apenas entradas gerenciadas pelo zarah
 zarah plugin uninstall cursor
 ```
 
-Os escopos suportados são `--scope user` (padrão) e `--scope project` quando aplicável.
+Os escopos suportados são `--scope user` (padrão) e `--scope workspace` quando aplicável.
 
 ## Referência de Configuração Manual
 
 ### Antigravity
 
-Estrutura isolada do plugin em `~/.gemini/config/plugins/zarah/` (ou `<repo>/.agents/`):
+Estrutura isolada do plugin em `~/.gemini/config/plugins/zarah/` (ou `<project>/.agents/plugins/zarah/`).
+
+`mcp_config.json`:
 
 ```json
 {
@@ -48,16 +50,32 @@ Estrutura isolada do plugin em `~/.gemini/config/plugins/zarah/` (ou `<repo>/.ag
 }
 ```
 
-Comandos de hook usando saída protojson estrita:
+`hooks.json`:
 
-```bash
-zarah hook session-start --format antigravity
-zarah hook session-end --format antigravity
+```json
+{
+  "zarah-memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-start --format antigravity",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-end --format antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}
 ```
 
 ### Claude Code
 
-Mescle em `~/.claude/settings.json` (ou `.claude/settings.json`):
+Mescle `mcpServers.zarah` em `~/.claude.json` (ou `<project>/.mcp.json`):
 
 ```json
 {
@@ -66,24 +84,33 @@ Mescle em `~/.claude/settings.json` (ou `.claude/settings.json`):
       "command": "/usr/bin/zarah",
       "args": ["mcp"]
     }
-  },
+  }
+}
+```
+
+Mescle os hooks em `~/.claude/settings.json` (ou `<project>/.claude/settings.json`) usando `"Stop"` (não `"SessionEnd"`) com `"timeout": 5`:
+
+```json
+{
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/zarah hook session-start --format claude"
+            "command": "/usr/bin/zarah hook session-start --format claude",
+            "timeout": 5
           }
         ]
       }
     ],
-    "SessionEnd": [
+    "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/zarah hook session-end --format claude"
+            "command": "/usr/bin/zarah hook session-end --format claude",
+            "timeout": 5
           }
         ]
       }
@@ -94,21 +121,75 @@ Mescle em `~/.claude/settings.json` (ou `.claude/settings.json`):
 
 ### OpenAI Codex CLI
 
-Adicione um bloco gerenciado em `~/.codex/config.toml`:
+Adicione blocos gerenciados em `~/.codex/config.toml` (ou `<project>/.codex/config.toml`):
 
 ```toml
+# BEGIN ZARAH MANAGED
 [mcp_servers.zarah]
 command = "/usr/bin/zarah"
 args = ["mcp"]
+# END ZARAH MANAGED
+```
+
+E em `~/.codex/AGENTS.md` (ou `<project>/AGENTS.md`):
+
+```markdown
+<!-- BEGIN ZARAH MANAGED -->
+# zarah Persistent Memory
+
+Use `memory_get_state`, `memory_search`, `memory_append`, and `memory_handoff`.
+Never store raw transcripts, prompt histories, tool outputs, or secrets.
+<!-- END ZARAH MANAGED -->
 ```
 
 ### Gemini CLI
 
-Estrutura da extensão em `~/.gemini/extensions/zarah/` com `gemini-extension.json`, `GEMINI.md` e `mcpServers.zarah` apontando para `["mcp"]`.
+Estrutura da extensão em `~/.gemini/extensions/zarah/` (ou `<project>/.gemini/extensions/zarah/`) com `gemini-extension.json`, `GEMINI.md` e `hooks/hooks.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-start --format claude",
+        "timeout": 5
+      }
+    ],
+    "SessionEnd": [
+      {
+        "type": "command",
+        "command": "/usr/bin/zarah hook session-end --format claude",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
 
 ### Cursor
 
-Mescle `mcpServers.zarah` em `~/.cursor/mcp.json` (ou `.cursor/mcp.json`) e mantenha o arquivo de regra `.cursor/rules/zarah-memory.mdc` com `alwaysApply: true`.
+Mescle `mcpServers.zarah` em `~/.cursor/mcp.json` (ou `<project>/.cursor/mcp.json`), mantenha o arquivo de regra `rules/zarah-memory.mdc` com `alwaysApply: true` e mescle os hooks em `~/.cursor/hooks.json` (ou `<project>/.cursor/hooks.json`):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "/usr/bin/zarah hook session-start --format text",
+        "timeout": 5
+      }
+    ],
+    "stop": [
+      {
+        "command": "/usr/bin/zarah hook session-end --format text",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
 
 ## Ferramentas MCP
 

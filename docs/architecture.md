@@ -93,7 +93,9 @@ Each accepted event is appended to `projects/<repo-id>/log/YYYY-MM-DD.md` using 
 
 ### Repository Bootstrap
 
-`zarah bootstrap` scans root manifests (`go.mod`, `Cargo.toml`, `package.json`, `pyproject.toml`, `Makefile`, container files), `README.md` (stripping badges and HTML images), `AGENTS.md` (top-level H2 headings only), and recent non-merge Git history. It never opens sensitive files (`.env*`, `*.key`, `*.pem`, `credentials*`, `secrets*`), drops lines matching secret patterns (`AKIA...`, `sk-`, `ghp_`, `gho_`, `-----BEGIN `, `password=`, `token=`, `api_key=`), and is idempotent on reruns.
+`zarah bootstrap` scans root manifests (`go.mod`, `Cargo.toml`, `package.json`, `pyproject.toml`, `Makefile`, container files), `README.md` (stripping badges and HTML images), `AGENTS.md` (top-level H2 headings only), and recent non-merge Git history. It never opens sensitive files (`.env*`, `*.key`, `*.pem`, `credentials*`, `secrets*`, including symlinks resolving to them), drops lines matching secret patterns (`AKIA`/`ASIA`, word-bounded `sk-` keys, `ghp_`, `gho_`, `github_pat_`, `ghu_`, `ghs_`, `ghr_`, `glpat-`, `xox[bpas]-`, `AIza...`, `-----BEGIN `, `password=`, `token=`, `api_key=`, `secret=`, `authorization: bearer`, and URL credentials), enqueues accepted events to the offline spool when `sync.enabled: true`, and is idempotent on reruns.
+
+Read-only handoff lookups (`Load`, `Consume`, `Clear`) check `os.Stat` first so missing `handoff.md` files never create empty `projects/<repo-id>/` or `.lock` directories.
 
 ### Deduplication and Compaction
 
@@ -117,10 +119,11 @@ On `zarah serve`, batches spanning multiple repositories are processed one `repo
 
 Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency read-only console at `/web/` using Go `embed.FS` and `html/template`. It enforces:
 
-- HMAC-SHA256 `zarah_session` cookie (`HttpOnly; SameSite=Strict; Path=/web/`, 12h TTL)
+- HMAC-SHA256 `zarah_session` cookie (`HttpOnly; SameSite=Strict; Path=/web/`, `Secure` under TLS or `X-Forwarded-Proto: https`, 12h TTL)
+- `POST /web/login` form-body token only (`PostFormValue`), SHA-256 constant-time digest check, and per-IP rate limiting (10 failures / 1 min → `429 Too Many Requests`)
 - `Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`
-- Strict pre-mux traversal rejection (`400 Bad Request` on `..` or `%2e%2e`) and strict `repo_id` / `YYYY-MM-DD` validation
+- Path-only pre-mux traversal rejection (`400 Bad Request` on `..` or `%2e%2e`, allowing query strings like `?q=v1..v2`), strict `repo_id` / `YYYY-MM-DD` validation, and `200 OK` rendering for handoff-only projects without `state.md`
 
 ## Deployment Topologies
 
@@ -133,6 +136,8 @@ Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency
 
 ### Example systemd Unit
 
+`make package` builds both `dist/zarah_<version>_<arch>.deb` and `dist/zarah-server_<version>_<arch>.deb` using monotonic Debian versioning (`0.1.0+git.<count>.<short-hash>[.dirty]` when untagged). The `zarah-server` package installs `/etc/zarah/server.env` (`0600`, safe default `ZARAH_LISTEN=127.0.0.1:7842` with auto-generated token) and this hardened unit at `/lib/systemd/system/zarah.service`:
+
 ```ini
 [Unit]
 Description=zarah persistent memory sync server
@@ -142,10 +147,16 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=zarah
+Group=zarah
 EnvironmentFile=/etc/zarah/server.env
-ExecStart=/usr/bin/zarah serve --listen 127.0.0.1:7842 --data-dir /var/lib/zarah --web
+ExecStart=/usr/bin/zarah serve --listen ${ZARAH_LISTEN} --data-dir ${ZARAH_DATA_DIR} --commit-interval ${ZARAH_COMMIT_INTERVAL} $ZARAH_EXTRA_ARGS
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/zarah
 
 [Install]
 WantedBy=multi-user.target

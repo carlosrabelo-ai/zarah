@@ -93,7 +93,9 @@ Cada evento aceito é adicionado a `projects/<repo-id>/log/YYYY-MM-DD.md` usando
 
 ### Bootstrap de Repositório
 
-`zarah bootstrap` analisa manifestos na raiz (`go.mod`, `Cargo.toml`, `package.json`, `pyproject.toml`, `Makefile`, arquivos de container), `README.md` (removendo badges e imagens HTML), `AGENTS.md` (apenas cabeçalhos H2 de nível superior) e histórico Git recente sem merges. Nunca abre arquivos sensíveis (`.env*`, `*.key`, `*.pem`, `credentials*`, `secrets*`), descarta linhas com padrões de segredos (`AKIA...`, `sk-`, `ghp_`, `gho_`, `-----BEGIN `, `password=`, `token=`, `api_key=`) e é idempotente em reexecuções.
+`zarah bootstrap` analisa manifestos na raiz (`go.mod`, `Cargo.toml`, `package.json`, `pyproject.toml`, `Makefile`, arquivos de container), `README.md` (removendo badges e imagens HTML), `AGENTS.md` (apenas cabeçalhos H2 de nível superior) e histórico Git recente sem merges. Nunca abre arquivos sensíveis (`.env*`, `*.key`, `*.pem`, `credentials*`, `secrets*`, incluindo symlinks que apontem para eles), descarta linhas com padrões de segredos (`AKIA`/`ASIA`, chaves `sk-` com fronteira de palavra, `ghp_`, `gho_`, `github_pat_`, `ghu_`, `ghs_`, `ghr_`, `glpat-`, `xox[bpas]-`, `AIza...`, `-----BEGIN `, `password=`, `token=`, `api_key=`, `secret=`, `authorization: bearer` e credenciais em URLs), enfileira eventos aceitos no spool offline quando `sync.enabled: true` e é idempotente em reexecuções.
+
+Leituras somente leitura de handoff (`Load`, `Consume`, `Clear`) verificam `os.Stat` antes de adquirir lock, evitando criar diretórios vazios `projects/<repo-id>/` ou arquivos `.lock` quando `handoff.md` não existe.
 
 ### Deduplicação e Compactação
 
@@ -117,10 +119,11 @@ No `zarah serve`, lotes com múltiplos repositórios são processados um `repo_i
 
 A flag `--web` (ou `server.web_enabled: true`) monta um console somente leitura sem dependências externas em `/web/` usando `embed.FS` e `html/template`. Ele impõe:
 
-- Cookie `zarah_session` assinado com HMAC-SHA256 (`HttpOnly; SameSite=Strict; Path=/web/`, TTL de 12h)
+- Cookie `zarah_session` assinado com HMAC-SHA256 (`HttpOnly; SameSite=Strict; Path=/web/`, `Secure` sob TLS ou `X-Forwarded-Proto: https`, TTL de 12h)
+- `POST /web/login` lê token apenas do corpo do formulário (`PostFormValue`), compara digest SHA-256 em tempo constante e aplica rate limiting por IP (10 falhas / 1 min → `429 Too Many Requests`)
 - `Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff` e `Referrer-Policy: no-referrer`
-- Rejeição estrita de traversal antes do mux (`400 Bad Request` em `..` ou `%2e%2e`) e validação estrita de `repo_id` e datas `YYYY-MM-DD`
+- Rejeição de traversal apenas no caminho antes do mux (`400 Bad Request` em `..` ou `%2e%2e`, permitindo queries como `?q=v1..v2`), validação estrita de `repo_id` e datas `YYYY-MM-DD`, e renderização `200 OK` para projetos apenas com handoff ativo sem `state.md`
 
 ## Topologias de Deploy
 
@@ -133,6 +136,8 @@ A flag `--web` (ou `server.web_enabled: true`) monta um console somente leitura 
 
 ### Exemplo de Unit systemd
 
+`make package` gera tanto `dist/zarah_<version>_<arch>.deb` quanto `dist/zarah-server_<version>_<arch>.deb` usando versionamento Debian monotônico (`0.1.0+git.<count>.<short-hash>[.dirty]` sem tags Git). O pacote `zarah-server` instala `/etc/zarah/server.env` (`0600`, padrão seguro `ZARAH_LISTEN=127.0.0.1:7842` com token gerado automaticamente) e esta unit endurecida em `/lib/systemd/system/zarah.service`:
+
 ```ini
 [Unit]
 Description=zarah persistent memory sync server
@@ -142,10 +147,16 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=zarah
+Group=zarah
 EnvironmentFile=/etc/zarah/server.env
-ExecStart=/usr/bin/zarah serve --listen 127.0.0.1:7842 --data-dir /var/lib/zarah --web
+ExecStart=/usr/bin/zarah serve --listen ${ZARAH_LISTEN} --data-dir ${ZARAH_DATA_DIR} --commit-interval ${ZARAH_COMMIT_INTERVAL} $ZARAH_EXTRA_ARGS
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/zarah
 
 [Install]
 WantedBy=multi-user.target
