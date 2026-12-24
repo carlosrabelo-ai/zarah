@@ -125,6 +125,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runBootstrap(opts, rest[1:], stdout, stderr)
 	case "handoff":
 		return runHandoff(opts, rest[1:], stdout, stderr)
+	case "spool":
+		return runSpool(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
