@@ -86,6 +86,16 @@ sudo systemctl status zarah
 
 The package creates the `zarah` system user, prepares `/var/lib/zarah` (`0750`), installs the hardened systemd unit at `/lib/systemd/system/zarah.service`, and auto-generates a 32-byte hex `ZARAH_SERVER_TOKEN` in `/etc/zarah/server.env` (`0600`).
 
+To automate remote `.deb` installs and upgrades over SSH (preserving `/etc/zarah/server.env` with `--force-confold`), use `make deploy`:
+
+```bash
+# First install overriding listen address and enabling the Web console
+make deploy HOST=<server-ip> LISTEN=<server-ip>:7842 WEB=1
+
+# Routine upgrade preserving existing server.env
+make deploy HOST=<server-ip>
+```
+
 ### Configure `/etc/zarah/server.env`
 
 By default, `zarah-server` binds safely to `127.0.0.1:7842` with the Web console disabled. Inspect the generated configuration:

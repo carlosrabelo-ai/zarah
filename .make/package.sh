@@ -32,7 +32,7 @@ case "$VERSION" in
   [0-9]*) ;;
   *) VERSION="0.1.0+git.${VERSION}" ;;
 esac
-ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+ARCH="${ARCH:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}"
 MAINTAINER="${MAINTAINER:-$(git -C "$ROOT_DIR" config user.email 2>/dev/null || echo unknown@localhost)}"
 MAINTAINER_NAME="${MAINTAINER_NAME:-$(git -C "$ROOT_DIR" config user.name 2>/dev/null || echo Unknown)}"
 DESCRIPTION="${DESCRIPTION:-Persistent file-first Markdown memory system for coding agents}"

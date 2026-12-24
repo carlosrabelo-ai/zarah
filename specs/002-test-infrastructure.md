@@ -30,7 +30,7 @@ MAKEFLAGS += --no-print-directory
 
 .DEFAULT_GOAL := help
 
-.PHONY: build build-linux clean fmt help install install-system lint package quality test uninstall uninstall-system
+.PHONY: build build-linux clean deploy fmt help install install-system lint package quality test uninstall uninstall-system
 
 BINARY_NAME := zarah
 
@@ -63,6 +63,9 @@ quality: fmt lint test ## Run all quality checks
 clean: ## Remove build artifacts
 	@./.make/clean.sh
 
+deploy: ## Deploy or upgrade zarah-server .deb to HOST=<ip>
+	@./.make/deploy.sh
+
 install: ## Install to ~/.local/bin (requires prior make build-linux)
 	@./.make/install.sh
 
@@ -81,7 +84,7 @@ uninstall-system: ## Remove the system-wide .deb package
 
 ### Automation scripts (`.make/`)
 
-All nine scripts are executable (`chmod +x .make/*.sh`):
+All ten scripts are executable (`chmod +x .make/*.sh`):
 
 1. **`.make/build.sh`**: Builds debug binary with `-gcflags="all=-N -l"` into `${TARGET_DIR:-$ROOT_DIR/target}/debug/zarah` from `./zarah/cmd/zarah`.
 2. **`.make/build-linux.sh`**: Computes `VERSION="$(git -C "$ROOT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"`, builds static Linux release binary with `CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=$VERSION"` into `${TARGET_DIR:-$ROOT_DIR/target}/release/zarah` from `./zarah/cmd/zarah`.
@@ -97,6 +100,7 @@ All nine scripts are executable (`chmod +x .make/*.sh`):
 7. **`.make/package.sh`**: Checks `SRC="$TARGET_DIR/release/$BINARY_NAME"` (exits `1` with `hint:  run make build-linux first` if missing) and `command -v dpkg-deb` (exits `1` with `error: dpkg-deb not found (install dpkg)` if missing). Computes a monotonic Debian `VERSION` (`git describe --tags` stripped of leading `v` when tagged, otherwise `0.1.0+git.<commit-count>.<short-hash>[.dirty]`; manual non-digit overrides are prefixed with `0.1.0+git.`). Determines `ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"`. Builds both `dist/zarah_${VERSION}_${ARCH}.deb` (workstation CLI at `/usr/bin/zarah`) and `dist/zarah-server_${VERSION}_${ARCH}.deb` (self-contained systemd daemon with `Conflicts: zarah`, `Replaces: zarah`, `Recommends: git`, hardened `/lib/systemd/system/zarah.service`, and `0600` conffile `/etc/zarah/server.env` defaulting to `ZARAH_LISTEN=127.0.0.1:7842` with leak-free atomic token generation in `postinst`). Sets explicit `chmod 0755` on staging directories in both packages and removes staging trees after `dpkg-deb --root-owner-group --build`.
 8. **`.make/install-system.sh`**: Locates newest `dist/zarah_*.deb`. If missing, prints `error: no .deb for zarah in <DIST_DIR>` and `hint:  run make build-linux && make package first` and exits `1`. Runs `dpkg -i "$DEB"` (prefixed with `sudo` if `id -u` ≠ 0).
 9. **`.make/uninstall-system.sh`**: Checks `dpkg-query -W -f='${Status}' zarah`. If not installed, prints `Not installed: zarah` and exits `0`. Otherwise runs `dpkg -r zarah` (prefixed with `sudo` if `id -u` ≠ 0).
+10. **`.make/deploy.sh`**: Builds/packages (unless `BUILD=0` or `DEB=`) for the remote host's detected architecture and deploys/upgrades `zarah-server_<version>_<arch>.deb` over SSH/SCP to `HOST=<ip-or-host>` using `dpkg -i --force-confdef --force-confold`, with optional atomic `LISTEN=` and `WEB=` overrides for `/etc/zarah/server.env` and `DRY_RUN=1` support.
 
 ### Test fixtures layout (`testdata/`)
 
@@ -104,7 +108,7 @@ Shared non-Go test fixtures used by `003`..`013` live under `testdata/` (with `.
 
 ## Acceptance
 
-- `make help` prints all 13 documented targets sorted alphabetically (`build`, `build-linux`, `clean`, `fmt`, `help`, `install`, `install-system`, `lint`, `package`, `quality`, `test`, `uninstall`, `uninstall-system`).
+- `make help` prints all 14 documented targets sorted alphabetically (`build`, `build-linux`, `clean`, `deploy`, `fmt`, `help`, `install`, `install-system`, `lint`, `package`, `quality`, `test`, `uninstall`, `uninstall-system`).
 - `make build` produces executable `target/debug/zarah` and `./target/debug/zarah version` succeeds.
 - `make build-linux` produces static executable `target/release/zarah` (verified with `file target/release/zarah` showing `statically linked` or `CGO_ENABLED=0` build success).
 - `make quality` runs `go fmt ./...`, `go vet ./...`, and `go test -v ./...`, exiting `0`.

@@ -73,7 +73,7 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `go.mod` | Go module definition (`module github.com/carlosrabelo/zarah`, `go 1.24`) |
 | `go.sum` | Go dependency checksums |
 | `Makefile` | Single root build orchestrator and contributor entry point |
-| `.make/` | Executable bash scripts (`build.sh`, `build-linux.sh`, `test.sh`, `clean.sh`, `install.sh`, `uninstall.sh`, `package.sh`, `install-system.sh`, `uninstall-system.sh`) |
+| `.make/` | Executable bash scripts (`build.sh`, `build-linux.sh`, `test.sh`, `clean.sh`, `install.sh`, `uninstall.sh`, `package.sh`, `install-system.sh`, `uninstall-system.sh`, `deploy.sh`) |
 | `.gitignore` | Canonical bannered ignore file (`SECRETS`, `GO`, `EDITORS`, `OS`), no AI/agent ignores |
 | `target/` | Compiled output (`target/debug/zarah`, `target/release/zarah`), git-ignored |
 | `dist/` | Debian packages (`dist/zarah_<version>_<arch>.deb`, `dist/zarah-server_<version>_<arch>.deb`), git-ignored |

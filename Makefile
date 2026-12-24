@@ -2,7 +2,7 @@ MAKEFLAGS += --no-print-directory
 
 .DEFAULT_GOAL := help
 
-.PHONY: build build-linux clean fmt help install install-system lint package quality test uninstall uninstall-system
+.PHONY: build build-linux clean deploy fmt help install install-system lint package quality test uninstall uninstall-system
 
 BINARY_NAME := zarah
 
@@ -34,6 +34,9 @@ quality: fmt lint test ## Run all quality checks
 
 clean: ## Remove build artifacts
 	@./.make/clean.sh
+
+deploy: ## Deploy or upgrade zarah-server .deb to HOST=<ip>
+	@HOST="$(HOST)" SSH_USER="$(SSH_USER)" SSH_PORT="$(SSH_PORT)" SSH_OPTS="$(SSH_OPTS)" BUILD="$(BUILD)" DEB="$(DEB)" LISTEN="$(LISTEN)" WEB="$(WEB)" DRY_RUN="$(DRY_RUN)" ./.make/deploy.sh
 
 install: ## Install to ~/.local/bin (requires prior make build-linux)
 	@./.make/install.sh

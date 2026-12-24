@@ -206,6 +206,7 @@ make uninstall         # Remover binário de ~/.local/bin
 make package           # Gerar pacotes .deb zarah e zarah-server em dist/
 make install-system    # Instalar o pacote .deb globalmente (dpkg)
 make uninstall-system  # Remover o pacote global do sistema
+make deploy HOST=<ip>  # Compilar e instalar/atualizar o .deb zarah-server via SSH
 ```
 
 ## Licença
