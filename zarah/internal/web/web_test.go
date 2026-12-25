@@ -14,6 +14,7 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
 const testWebToken = "0123456789abcdef0123456789abcdef"
@@ -613,5 +614,121 @@ func TestLoginRateLimit429(t *testing.T) {
 	rec = postLogin("192.0.2.10", testWebToken)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("original IP after window got %d, want 303", rec.Code)
+	}
+}
+
+func TestWebHistoryPageAndInvalidID400(t *testing.T) {
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, _ := newTestWebHandler(t, now)
+	const repoID = "demo-000000000001"
+
+	v1, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Initial choice <script>alert(1)</script>",
+		Tags:      []string{"arch"},
+		MachineID: "dev",
+		Now:       time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("append v1: %v", err)
+	}
+	v2, err := store.Append(memory.AppendRequest{
+		RepoID:     repoID,
+		Type:       memory.EventDecision,
+		Content:    "Updated decision replacing v1",
+		Supersedes: v1.Event.ID.String(),
+		MachineID:  "dev",
+		Now:        time.Date(2026, 6, 11, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("append v2: %v", err)
+	}
+	ret, err := store.Append(memory.AppendRequest{
+		RepoID:     repoID,
+		Type:       memory.EventRetract,
+		Content:    "Obsoleted during review",
+		Supersedes: v2.Event.ID.String(),
+		MachineID:  "dev",
+		Now:        time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("append retract: %v", err)
+	}
+
+	v1ID := v1.Event.ID.String()
+	v2ID := v2.Event.ID.String()
+	retID := ret.Event.ID.String()
+
+	// Unauthenticated request redirects to login.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/zarah/projects/"+repoID+"/history/"+v1ID, nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/zarah/login" {
+		t.Fatalf("unauth history got code=%d loc=%q, want 303 /zarah/login", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Log page links to history page.
+	req := httptest.NewRequest(http.MethodGet, "/zarah/projects/"+repoID+"/log/2026-06-10", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	wantLink := "/zarah/projects/" + repoID + "/history/" + v1ID
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), wantLink) {
+		t.Fatalf("log page missing link %s (code=%d):\n%s", wantLink, rec.Code, rec.Body.String())
+	}
+
+	// History timeline renders ordered nodes, statuses, and escapes XSS payload.
+	req = httptest.NewRequest(http.MethodGet, wantLink, nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("history page got %d, want 200:\n%s", rec.Code, rec.Body.String())
+	}
+	assertSecurityHeaders(t, rec)
+	body := rec.Body.String()
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Fatalf("history page leaked unescaped script tag:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("history page missing escaped script payload:\n%s", body)
+	}
+	pos1 := strings.Index(body, v1ID)
+	pos2 := strings.Index(body, v2ID)
+	pos3 := strings.Index(body, retID)
+	if pos1 < 0 || pos2 < 0 || pos3 < 0 || !(pos1 < pos2 && pos2 < pos3) {
+		t.Fatalf("history nodes not ordered oldest->newest (pos=%d,%d,%d):\n%s", pos1, pos2, pos3, body)
+	}
+	for _, want := range []string{"superseded", "retracted", "RETRACT", "(target)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("history page missing %q:\n%s", want, body)
+		}
+	}
+
+	// Invalid repoID and eventID return 400.
+	for _, bad := range []string{
+		"/zarah/projects/INVALID/history/" + v1ID,
+		"/zarah/projects/" + repoID + "/history/not-a-uuid",
+	} {
+		req = httptest.NewRequest(http.MethodGet, bad, nil)
+		req.AddCookie(cookie)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s got %d, want 400", bad, rec.Code)
+		}
+	}
+
+	// Missing valid UUIDv7 returns 404.
+	missingID, err := uuidv7.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/zarah/projects/"+repoID+"/history/"+missingID.String(), nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing event history got %d, want 404", rec.Code)
 	}
 }

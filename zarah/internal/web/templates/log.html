@@ -15,7 +15,7 @@
     <tbody>
       {{range .Events}}
       <tr>
-        <td class="mono muted">{{.Timestamp}}</td>
+        <td class="mono muted"><a href="/zarah/projects/{{$.RepoID}}/history/{{.ID}}">{{.Timestamp}}</a></td>
         <td><span class="badge">{{.Type}}</span></td>
         <td>{{.Content}}{{if .Tags}} <span class="muted">[{{.Tags}}]</span>{{end}}</td>
         <td class="mono muted">{{.MachineID}}</td>

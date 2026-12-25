@@ -18,6 +18,7 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
 //go:embed templates/*.html static/*.css
@@ -65,7 +66,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		opts.Store = memory.NewStore(opts.DataDir, memory.DefaultCompactionConfig(), 0)
 	}
 
-	pageNames := []string{"login", "dashboard", "project", "log", "search"}
+	pageNames := []string{"login", "dashboard", "project", "log", "search", "history"}
 	tmpls := make(map[string]*template.Template, len(pageNames))
 	for _, name := range pageNames {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
@@ -93,6 +94,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET "+BasePath+"/{$}", c.auth.requireSession(c.handleDashboard))
 	mux.HandleFunc("GET "+BasePath+"/projects/{repoID}", c.auth.requireSession(c.handleProject))
 	mux.HandleFunc("GET "+BasePath+"/projects/{repoID}/log/{date}", c.auth.requireSession(c.handleLog))
+	mux.HandleFunc("GET "+BasePath+"/projects/{repoID}/history/{eventID}", c.auth.requireSession(c.handleHistory))
 	mux.HandleFunc("GET "+BasePath+"/search", c.auth.requireSession(c.handleSearch))
 
 	return applySecurityHeaders(rejectTraversal(mux)), nil
@@ -299,11 +301,24 @@ func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type logEventRow struct {
+	ID        string
 	Timestamp string
 	Type      memory.EventType
 	Content   string
 	Tags      string
 	MachineID string
+}
+
+type historyNodeRow struct {
+	ID         string
+	Timestamp  string
+	Type       memory.EventType
+	Status     string
+	Content    string
+	Tags       string
+	Supersedes string
+	MachineID  string
+	IsTarget   bool
 }
 
 func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +356,7 @@ func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
 	rows := make([]logEventRow, 0, len(events))
 	for _, ev := range events {
 		rows = append(rows, logEventRow{
+			ID:        ev.ID.String(),
 			Timestamp: ev.Timestamp.UTC().Format(time.RFC3339),
 			Type:      ev.Type,
 			Content:   ev.Content,
@@ -361,6 +377,65 @@ func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
 		RepoID:  repoID,
 		Date:    date,
 		Events:  rows,
+	})
+}
+
+func (c *console) handleHistory(w http.ResponseWriter, r *http.Request) {
+	repoID := r.PathValue("repoID")
+	if !projectid.IsValidRepoID(repoID) {
+		http.Error(w, "invalid repo_id", http.StatusBadRequest)
+		return
+	}
+	eventID := r.PathValue("eventID")
+	if _, err := uuidv7.Parse(eventID); err != nil {
+		http.Error(w, "invalid event_id", http.StatusBadRequest)
+		return
+	}
+
+	chain, err := c.store.EventHistory(repoID, eventID)
+	if err != nil {
+		var nfErr *memory.NotFoundError
+		if errors.As(err, &nfErr) {
+			http.NotFound(w, r)
+			return
+		}
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			http.Error(w, valErr.Error(), http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "failed to load history", http.StatusInternalServerError)
+		return
+	}
+
+	rows := make([]historyNodeRow, 0, len(chain.Nodes))
+	for _, node := range chain.Nodes {
+		id := node.Event.ID.String()
+		rows = append(rows, historyNodeRow{
+			ID:         id,
+			Timestamp:  node.Event.Timestamp.UTC().Format(time.RFC3339),
+			Type:       node.Event.Type,
+			Status:     node.Status,
+			Content:    node.Event.Content,
+			Tags:       strings.Join(node.Event.Tags, ","),
+			Supersedes: node.Event.Supersedes,
+			MachineID:  node.Event.MachineID,
+			IsTarget:   id == chain.Target,
+		})
+	}
+
+	c.renderPage(w, http.StatusOK, "history", struct {
+		Title    string
+		ShowNav  bool
+		RepoID   string
+		TargetID string
+		Nodes    []historyNodeRow
+	}{
+		Title:    repoID + " history",
+		ShowNav:  true,
+		RepoID:   repoID,
+		TargetID: chain.Target,
+		Nodes:    rows,
 	})
 }
 
