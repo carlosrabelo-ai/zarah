@@ -134,7 +134,18 @@ zarah serve --listen 10.8.0.1:7842 --web --commit-interval 30
 
 ## Configuration
 
-Create `~/.config/zarah/config.yaml` (or pass `--config <path>` / `ZARAH_CONFIG`):
+`~/.config/zarah/config.yaml` (or `--config <path>` / `ZARAH_CONFIG`) is optional. Omitted keys inherit built-in defaults, so you only need to declare values that differ from them.
+
+Minimal workstation config with sync enabled:
+
+```yaml
+sync:
+  enabled: true
+  server_url: http://10.8.0.1:7842
+  token: "<paste-ZARAH_SERVER_TOKEN>"
+```
+
+Full reference (default values shown; `server:` is only used by `zarah serve`, and systemd installs read `/etc/zarah/server.env` instead):
 
 ```yaml
 # Directory holding projects/, index.db, spool/, and sync-state.yaml

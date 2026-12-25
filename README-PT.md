@@ -134,7 +134,18 @@ zarah serve --listen 10.8.0.1:7842 --web --commit-interval 30
 
 ## Configuração
 
-Crie `~/.config/zarah/config.yaml` (ou passe `--config <path>` / `ZARAH_CONFIG`):
+`~/.config/zarah/config.yaml` (ou `--config <path>` / `ZARAH_CONFIG`) é opcional. Chaves omitidas herdam os valores padrão internos, então basta declarar o que diferir do padrão.
+
+Configuração mínima de estação cliente com sincronização habilitada:
+
+```yaml
+sync:
+  enabled: true
+  server_url: http://10.8.0.1:7842
+  token: "<paste-ZARAH_SERVER_TOKEN>"
+```
+
+Referência completa (valores padrão exibidos; `server:` só é lido pelo `zarah serve`, e instalações via systemd usam `/etc/zarah/server.env`):
 
 ```yaml
 # Diretório contendo projects/, index.db, spool/ e sync-state.yaml

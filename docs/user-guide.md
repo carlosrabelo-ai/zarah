@@ -123,16 +123,13 @@ If you change `ZARAH_DATA_DIR`, also update `ReadWritePaths` in a systemd drop-i
 On each workstation, install `zarah` (`make install` or `sudo dpkg -i dist/zarah_*.deb`) and create `~/.config/zarah/config.yaml`:
 
 ```yaml
-data_dir: ~/.local/share/zarah
-machine_id: laptop-01
-include_global: true
-
 sync:
   enabled: true
   server_url: http://10.8.0.1:7842
   token: "<paste-ZARAH_SERVER_TOKEN>"
-  timeout_ms: 1500
 ```
+
+All other options (`data_dir`, `machine_id`, `include_global`, `sync.timeout_ms`, token ceilings, and TTLs) inherit built-in defaults and only need to be added if you want to override them.
 
 Protect the config file because it holds your bearer token:
 

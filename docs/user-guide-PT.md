@@ -123,16 +123,13 @@ Se alterar `ZARAH_DATA_DIR`, atualize também `ReadWritePaths` em um drop-in do 
 Em cada estação, instale o `zarah` (`make install` ou `sudo dpkg -i dist/zarah_*.deb`) e crie `~/.config/zarah/config.yaml`:
 
 ```yaml
-data_dir: ~/.local/share/zarah
-machine_id: laptop-01
-include_global: true
-
 sync:
   enabled: true
   server_url: http://10.8.0.1:7842
   token: "<paste-ZARAH_SERVER_TOKEN>"
-  timeout_ms: 1500
 ```
+
+Todas as demais opções (`data_dir`, `machine_id`, `include_global`, `sync.timeout_ms`, tetos de tokens e TTLs) herdam valores padrão internos e só precisam ser adicionadas caso queira sobrescrevê-las.
 
 Proteja o arquivo de configuração porque ele armazena seu token Bearer:
 
