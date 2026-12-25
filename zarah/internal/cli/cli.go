@@ -64,6 +64,8 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  sync       Synchronize with a remote zarah server")
 	fmt.Fprintln(w, "  serve      Run the HTTP/REST sync server")
 	fmt.Fprintln(w, "  ui         Open the web console in the default browser")
+	fmt.Fprintln(w, "  doctor     Diagnose local memory, spool, plugins, and sync server health")
+	fmt.Fprintln(w, "  projects   List or safely remove local stored projects")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Global flags:")
 	fmt.Fprintln(w, "  --config <path>    Path to YAML configuration file")
@@ -143,6 +145,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runServe(opts, rest[1:], stdout, stderr, version)
 	case "ui":
 		return runUI(opts, rest[1:], stdout, stderr)
+	case "doctor":
+		return runDoctor(opts, rest[1:], stdout, stderr, version)
+	case "projects":
+		return runProjects(opts, rest[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage

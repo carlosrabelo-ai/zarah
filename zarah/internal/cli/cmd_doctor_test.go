@@ -16,7 +16,7 @@ func TestDoctorLocalChecksAndPermissionsWarn(t *testing.T) {
 
 	t.Run("help and invalid args", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		if rc := runDoctor(GlobalOptions{}, []string{"--help"}, &out, &errBuf, "1.0.0"); rc != exitOK || !strings.Contains(out.String(), "Usage: zarah doctor") {
+		if rc := Run([]string{"doctor", "--help"}, nil, &out, &errBuf, "1.0.0"); rc != exitOK || !strings.Contains(out.String(), "Usage: zarah doctor") {
 			t.Fatalf("help rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
 		}
 		out.Reset()

@@ -1,6 +1,6 @@
 # 017 — CLI diagnostics and project administration
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `001, 003, 004, 005, 008, 011, 012, 013, 016`
 
 ## Goal
@@ -117,4 +117,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 017.2 Add remote server checks to `zarah doctor` — add bounded `server_health` (`/v1/health`) and `server_auth` (`/v1/status`) probes with strict token redaction in `cmd_doctor.go` plus `TestDoctorRemoteHealthAndAuthChecks` in `cmd_doctor_test.go`; verify tests pass.
 - [x] 017.3 Implement `zarah projects list` — add `zarah/internal/cli/cmd_projects.go` listing valid projects (`_global` first, `.lock`-only skipped, table and `--json`) plus `TestProjectsListOrderingAndSkipsLockOnly` in `cmd_projects_test.go`; verify tests pass.
 - [x] 017.4 Implement `zarah projects rm` — add safe removal with `_global` guard, `--yes` confirmation, and FTS5 `RebuildAll` in `cmd_projects.go` plus `TestProjectsRemoveGuardsAndReindex` in `cmd_projects_test.go`; verify tests pass.
-- [ ] 017.5 Wire `doctor` and `projects` into CLI dispatch — register both commands in `zarah/internal/cli/cli.go`, run `zarah doctor --json` and `zarah projects list --json`, and verify `make quality` exits `0`.
+- [x] 017.5 Wire `doctor` and `projects` into CLI dispatch — register both commands in `zarah/internal/cli/cli.go`, run `zarah doctor --json` and `zarah projects list --json`, and verify `make quality` exits `0`.
