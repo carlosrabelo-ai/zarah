@@ -1,6 +1,6 @@
 # 017 — CLI diagnostics and project administration
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `001, 003, 004, 005, 008, 011, 012, 013, 016`
 
 ## Goal
@@ -113,7 +113,7 @@ zarah projects rm <repo-id> --yes [--json]
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 017.1 Implement local checks for `zarah doctor` — add `zarah/internal/cli/cmd_doctor.go` covering `config`, `project_id`, `index`, `spool`, and `plugins` checks plus `TestDoctorLocalChecksAndPermissionsWarn` in `cmd_doctor_test.go`; verify tests pass.
+- [x] 017.1 Implement local checks for `zarah doctor` — add `zarah/internal/cli/cmd_doctor.go` covering `config`, `project_id`, `index`, `spool`, and `plugins` checks plus `TestDoctorLocalChecksAndPermissionsWarn` in `cmd_doctor_test.go`; verify tests pass.
 - [ ] 017.2 Add remote server checks to `zarah doctor` — add bounded `server_health` (`/v1/health`) and `server_auth` (`/v1/status`) probes with strict token redaction in `cmd_doctor.go` plus `TestDoctorRemoteHealthAndAuthChecks` in `cmd_doctor_test.go`; verify tests pass.
 - [ ] 017.3 Implement `zarah projects list` — add `zarah/internal/cli/cmd_projects.go` listing valid projects (`_global` first, `.lock`-only skipped, table and `--json`) plus `TestProjectsListOrderingAndSkipsLockOnly` in `cmd_projects_test.go`; verify tests pass.
 - [ ] 017.4 Implement `zarah projects rm` — add safe removal with `_global` guard, `--yes` confirmation, and FTS5 `RebuildAll` in `cmd_projects.go` plus `TestProjectsRemoveGuardsAndReindex` in `cmd_projects_test.go`; verify tests pass.
