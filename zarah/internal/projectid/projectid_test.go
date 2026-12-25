@@ -1,6 +1,7 @@
 package projectid
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -272,5 +273,47 @@ func TestZarahIDRejectsGlobal(t *testing.T) {
 	var invErr *InvalidZarahIDError
 	if !errors.As(err, &invErr) {
 		t.Fatalf("expected InvalidZarahIDError for _global in .zarah-id, got %v", err)
+	}
+}
+
+func TestResolveGitOriginWithSSHAlias(t *testing.T) {
+	prev := sshHostResolver
+	sshHostResolver = func(_ context.Context, host string) (string, string, bool) {
+		if host == "github-ai.com" {
+			return "github.com", "22", true
+		}
+		return "", "", false
+	}
+	t.Cleanup(func() { sshHostResolver = prev })
+
+	dataDir := t.TempDir()
+	aliasRepo := filepath.Join(t.TempDir(), "alias-repo")
+	httpsRepo := filepath.Join(t.TempDir(), "https-repo")
+	for _, dir := range []string{aliasRepo, httpsRepo} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, dir, "init")
+	}
+	runGit(t, aliasRepo, "remote", "add", "origin", "git@github-ai.com:org/repo.git")
+	runGit(t, httpsRepo, "remote", "add", "origin", "https://github.com/org/repo.git")
+
+	idAlias, err := Resolve(aliasRepo, dataDir)
+	if err != nil {
+		t.Fatalf("Resolve(aliasRepo) failed: %v", err)
+	}
+	idHTTPS, err := Resolve(httpsRepo, dataDir)
+	if err != nil {
+		t.Fatalf("Resolve(httpsRepo) failed: %v", err)
+	}
+
+	if idAlias.Source != "git-origin" || idHTTPS.Source != "git-origin" {
+		t.Fatalf("unexpected sources: alias=%q https=%q", idAlias.Source, idHTTPS.Source)
+	}
+	if idAlias.RemoteURL != "github.com/org/repo" {
+		t.Fatalf("alias RemoteURL = %q, want github.com/org/repo", idAlias.RemoteURL)
+	}
+	if idAlias.RepoID != idHTTPS.RepoID {
+		t.Fatalf("RepoID mismatch: alias=%q https=%q", idAlias.RepoID, idHTTPS.RepoID)
 	}
 }

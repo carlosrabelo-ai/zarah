@@ -119,8 +119,10 @@ func findZarahIDUpward(startDir string) (Identity, bool, error) {
 	return Identity{}, false, nil
 }
 
+var sshHostResolver SSHHostResolver = ResolveSSHHost
+
 func identityFromRemote(rawURL, source, rootDir string) (Identity, bool) {
-	canonical, slug, err := NormalizeRemoteURL(rawURL)
+	canonical, slug, err := NormalizeRemoteURLWithSSH(rawURL, sshHostResolver)
 	if err != nil {
 		return Identity{}, false
 	}
