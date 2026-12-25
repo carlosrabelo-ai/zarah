@@ -107,7 +107,7 @@ func defaultRenderLogin(w http.ResponseWriter, status int, errMsg string) {
 	if errMsg != "" {
 		msgHTML = `<p class="error">` + html.EscapeString(errMsg) + `</p>`
 	}
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>zarah login</title></head><body><h1>zarah</h1>%s<form method="post" action="/web/login"><input type="password" name="token" required><button type="submit">Sign in</button></form></body></html>`, msgHTML)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>zarah login</title></head><body><h1>zarah</h1>%s<form method="post" action="`+BasePath+`/login"><input type="password" name="token" required><button type="submit">Sign in</button></form></body></html>`, msgHTML)
 }
 
 func applySecurityHeaders(next http.Handler) http.Handler {
@@ -159,7 +159,7 @@ func (a *sessionAuth) isAuthenticated(r *http.Request) bool {
 func (a *sessionAuth) requireSession(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.isAuthenticated(r) {
-			http.Redirect(w, r, "/web/login", http.StatusSeeOther)
+			http.Redirect(w, r, BasePath+"/login", http.StatusSeeOther)
 			return
 		}
 		next(w, r)
@@ -168,7 +168,7 @@ func (a *sessionAuth) requireSession(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *sessionAuth) handleLoginGet(w http.ResponseWriter, r *http.Request) {
 	if a.isAuthenticated(r) {
-		http.Redirect(w, r, "/web/", http.StatusSeeOther)
+		http.Redirect(w, r, MountPath, http.StatusSeeOther)
 		return
 	}
 	a.render(w, http.StatusOK, "")
@@ -198,35 +198,35 @@ func (a *sessionAuth) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    a.sign(exp),
-		Path:     "/web/",
+		Path:     MountPath,
 		MaxAge:   sessionMaxAge,
 		HttpOnly: true,
 		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/web/", http.StatusSeeOther)
+	http.Redirect(w, r, MountPath, http.StatusSeeOther)
 }
 
 func (a *sessionAuth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
-		Path:     "/web/",
+		Path:     MountPath,
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/web/login", http.StatusSeeOther)
+	http.Redirect(w, r, BasePath+"/login", http.StatusSeeOther)
 }
 
 func newAuthOnlyHandler(token string, now func() time.Time) http.Handler {
 	auth := newSessionAuth(token, now, nil)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /web/login", auth.handleLoginGet)
-	mux.HandleFunc("POST /web/login", auth.handleLoginPost)
-	mux.HandleFunc("POST /web/logout", auth.requireSession(auth.handleLogout))
-	mux.HandleFunc("GET /web/{$}", auth.requireSession(func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET "+BasePath+"/login", auth.handleLoginGet)
+	mux.HandleFunc("POST "+BasePath+"/login", auth.handleLoginPost)
+	mux.HandleFunc("POST "+BasePath+"/logout", auth.requireSession(auth.handleLogout))
+	mux.HandleFunc("GET "+BasePath+"/{$}", auth.requireSession(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<!doctype html><html><body>dashboard</body></html>"))
 	}))

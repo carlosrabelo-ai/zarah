@@ -23,6 +23,11 @@ import (
 //go:embed templates/*.html static/*.css
 var assets embed.FS
 
+const (
+	BasePath  = "/zarah"
+	MountPath = BasePath + "/"
+)
+
 var datePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // Options configures the embedded read-only Web console.
@@ -45,7 +50,7 @@ type console struct {
 	tmpls   map[string]*template.Template
 }
 
-// NewHandler returns an http.Handler serving the read-only console mounted at /web/.
+// NewHandler returns an http.Handler serving the read-only console mounted at /zarah/.
 func NewHandler(opts Options) (http.Handler, error) {
 	if len(opts.Token) == 0 {
 		return nil, errors.New("web console requires a non-empty bearer token")
@@ -81,14 +86,14 @@ func NewHandler(opts Options) (http.Handler, error) {
 	c.auth = newSessionAuth(opts.Token, opts.Now, c.renderLogin)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /web/static/style.css", c.handleStyleCSS)
-	mux.HandleFunc("GET /web/login", c.auth.handleLoginGet)
-	mux.HandleFunc("POST /web/login", c.auth.handleLoginPost)
-	mux.HandleFunc("POST /web/logout", c.auth.requireSession(c.auth.handleLogout))
-	mux.HandleFunc("GET /web/{$}", c.auth.requireSession(c.handleDashboard))
-	mux.HandleFunc("GET /web/projects/{repoID}", c.auth.requireSession(c.handleProject))
-	mux.HandleFunc("GET /web/projects/{repoID}/log/{date}", c.auth.requireSession(c.handleLog))
-	mux.HandleFunc("GET /web/search", c.auth.requireSession(c.handleSearch))
+	mux.HandleFunc("GET "+BasePath+"/static/style.css", c.handleStyleCSS)
+	mux.HandleFunc("GET "+BasePath+"/login", c.auth.handleLoginGet)
+	mux.HandleFunc("POST "+BasePath+"/login", c.auth.handleLoginPost)
+	mux.HandleFunc("POST "+BasePath+"/logout", c.auth.requireSession(c.auth.handleLogout))
+	mux.HandleFunc("GET "+BasePath+"/{$}", c.auth.requireSession(c.handleDashboard))
+	mux.HandleFunc("GET "+BasePath+"/projects/{repoID}", c.auth.requireSession(c.handleProject))
+	mux.HandleFunc("GET "+BasePath+"/projects/{repoID}/log/{date}", c.auth.requireSession(c.handleLog))
+	mux.HandleFunc("GET "+BasePath+"/search", c.auth.requireSession(c.handleSearch))
 
 	return applySecurityHeaders(rejectTraversal(mux)), nil
 }

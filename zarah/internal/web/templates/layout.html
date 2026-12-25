@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — zarah</title>
-  <link rel="stylesheet" href="/web/static/style.css">
+  <link rel="stylesheet" href="/zarah/static/style.css">
 </head>
 <body>
   <header>
     <nav>
-      <a href="/web/">zarah</a>
+      <a href="/zarah/">zarah</a>
       {{if .ShowNav}}
-      <a href="/web/">Projects</a>
-      <a href="/web/search">Search</a>
+      <a href="/zarah/">Projects</a>
+      <a href="/zarah/search">Search</a>
       {{end}}
     </nav>
     {{if .ShowNav}}
-    <form method="post" action="/web/logout">
+    <form method="post" action="/zarah/logout">
       <button type="submit" class="link-btn">Sign out</button>
     </form>
     {{end}}

@@ -117,10 +117,10 @@ No `zarah serve`, lotes com múltiplos repositórios são processados um `repo_i
 
 ## Console Web Embutido
 
-A flag `--web` (ou `server.web_enabled: true`) monta um console somente leitura sem dependências externas em `/web/` usando `embed.FS` e `html/template`. Ele impõe:
+A flag `--web` (ou `server.web_enabled: true`) monta um console somente leitura sem dependências externas em `/zarah/` usando `embed.FS` e `html/template`. Ele impõe:
 
-- Cookie `zarah_session` assinado com HMAC-SHA256 (`HttpOnly; SameSite=Strict; Path=/web/`, `Secure` sob TLS ou `X-Forwarded-Proto: https`, TTL de 12h)
-- `POST /web/login` lê token apenas do corpo do formulário (`PostFormValue`), compara digest SHA-256 em tempo constante e aplica rate limiting por IP (10 falhas / 1 min → `429 Too Many Requests`)
+- Cookie `zarah_session` assinado com HMAC-SHA256 (`HttpOnly; SameSite=Strict; Path=/zarah/`, `Secure` sob TLS ou `X-Forwarded-Proto: https`, TTL de 12h)
+- `POST /zarah/login` lê token apenas do corpo do formulário (`PostFormValue`), compara digest SHA-256 em tempo constante e aplica rate limiting por IP (10 falhas / 1 min → `429 Too Many Requests`)
 - `Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff` e `Referrer-Policy: no-referrer`
 - Rejeição de traversal apenas no caminho antes do mux (`400 Bad Request` em `..` ou `%2e%2e`, permitindo queries como `?q=v1..v2`), validação estrita de `repo_id` e datas `YYYY-MM-DD`, e renderização `200 OK` para projetos apenas com handoff ativo sem `state.md`

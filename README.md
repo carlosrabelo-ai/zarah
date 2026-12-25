@@ -130,6 +130,9 @@ zarah sync --project . --pull-only
 export ZARAH_SERVER_TOKEN="replace-with-at-least-32-random-bytes"
 zarah serve --listen 127.0.0.1:7842 --data-dir ~/.local/share/zarah-server
 zarah serve --listen 10.8.0.1:7842 --web --commit-interval 30
+zarah ui
+zarah ui --project .
+zarah ui --print
 ```
 
 ## Configuration

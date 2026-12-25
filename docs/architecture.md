@@ -117,10 +117,10 @@ On `zarah serve`, batches spanning multiple repositories are processed one `repo
 
 ## Embedded Web Console
 
-Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency read-only console at `/web/` using Go `embed.FS` and `html/template`. It enforces:
+Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency read-only console at `/zarah/` using Go `embed.FS` and `html/template`. It enforces:
 
-- HMAC-SHA256 `zarah_session` cookie (`HttpOnly; SameSite=Strict; Path=/web/`, `Secure` under TLS or `X-Forwarded-Proto: https`, 12h TTL)
-- `POST /web/login` form-body token only (`PostFormValue`), SHA-256 constant-time digest check, and per-IP rate limiting (10 failures / 1 min → `429 Too Many Requests`)
+- HMAC-SHA256 `zarah_session` cookie (`HttpOnly; SameSite=Strict; Path=/zarah/`, `Secure` under TLS or `X-Forwarded-Proto: https`, 12h TTL)
+- `POST /zarah/login` form-body token only (`PostFormValue`), SHA-256 constant-time digest check, and per-IP rate limiting (10 failures / 1 min → `429 Too Many Requests`)
 - `Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`
 - Path-only pre-mux traversal rejection (`400 Bad Request` on `..` or `%2e%2e`, allowing query strings like `?q=v1..v2`), strict `repo_id` / `YYYY-MM-DD` validation, and `200 OK` rendering for handoff-only projects without `state.md`

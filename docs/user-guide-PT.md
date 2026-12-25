@@ -16,7 +16,7 @@ Use `zarah append` (ou a ferramenta MCP `memory_append`) para registrar notas de
 ```bash
 zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static CGO_ENABLED=0 builds"
 zarah append --type WIP --tag auth "Refactoring session cookie verification to SHA-256 digest"
-zarah append --type NEXT --tag auth "Add rate-limiting tests for POST /web/login"
+zarah append --type NEXT --tag auth "Add rate-limiting tests for POST /zarah/login"
 zarah append --type DEAD_END --tag sqlite "Avoid CGO sqlite3 driver for cross-compiled releases"
 ```
 
@@ -151,7 +151,7 @@ Com `sync.enabled: true` configurado, `zarah append`, `memory_append`, `zarah bo
 
 ### Habilitar o Console Web Opcional
 
-Para habilitar o console Web somente leitura embutido em `/web/`, defina `ZARAH_EXTRA_ARGS` em `/etc/zarah/server.env`:
+Para habilitar o console Web somente leitura embutido em `/zarah/`, defina `ZARAH_EXTRA_ARGS` em `/etc/zarah/server.env`:
 
 ```env
 ZARAH_EXTRA_ARGS="--web"
@@ -163,7 +163,15 @@ Reinicie o daemon e autentique usando o valor de `ZARAH_SERVER_TOKEN`:
 sudo systemctl restart zarah
 ```
 
-Abra `http://127.0.0.1:7842/web/` (ou a URL HTTPS do seu proxy reverso). Sob TLS ou `X-Forwarded-Proto: https`, os cookies de sessão incluem automaticamente o atributo `Secure`.
+Abra `http://127.0.0.1:7842/zarah/` (ou a URL HTTPS do seu proxy reverso). Sob TLS ou `X-Forwarded-Proto: https`, os cookies de sessão incluem automaticamente o atributo `Secure`.
+
+Você também pode abrir o console diretamente de qualquer estação configurada com `zarah ui`:
+
+```bash
+zarah ui
+zarah ui --project .
+zarah ui --print
+```
 
 ## Operações e Manutenção
 

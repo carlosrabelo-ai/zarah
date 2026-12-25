@@ -62,7 +62,7 @@ func TestServeCommandValidation(t *testing.T) {
 			t.Fatalf("NewServer: %v", err)
 		}
 		rec := httptest.NewRecorder()
-		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/", nil))
+		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, web.MountPath, nil))
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("without --web expected 404, got %d", rec.Code)
 		}
@@ -71,11 +71,25 @@ func TestServeCommandValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("web.NewHandler: %v", err)
 		}
-		s1.MountHandler("/web/", wh)
+		s1.MountHandler(web.MountPath, wh)
+		rec = httptest.NewRecorder()
+		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, web.MountPath, nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != web.BasePath+"/login" {
+			t.Fatalf("with --web expected 303 %s/login, got %d %q", web.BasePath, rec.Code, rec.Header().Get("Location"))
+		}
+
+		// Legacy /web/ route is no longer mounted.
 		rec = httptest.NewRecorder()
 		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/", nil))
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/login" {
-			t.Fatalf("with --web expected 303 /web/login, got %d %q", rec.Code, rec.Header().Get("Location"))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("legacy /web/ expected 404, got %d", rec.Code)
+		}
+
+		// Missing trailing slash redirects to /zarah/.
+		rec = httptest.NewRecorder()
+		s1.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, web.BasePath, nil))
+		if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != web.MountPath {
+			t.Fatalf("GET %s expected 301 %s, got %d %q", web.BasePath, web.MountPath, rec.Code, rec.Header().Get("Location"))
 		}
 	})
 }

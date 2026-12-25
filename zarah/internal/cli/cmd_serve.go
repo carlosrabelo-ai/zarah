@@ -30,7 +30,7 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 	fs.StringVar(&tokenEnv, "token-env", "ZARAH_SERVER_TOKEN", "environment variable holding bearer token")
 	fs.IntVar(&commitInterval, "commit-interval", 0, "git auto-commit debounce interval in seconds")
 	fs.BoolVar(&noGit, "no-git", false, "disable git auto-commit")
-	fs.BoolVar(&webFlag, "web", false, "enable embedded read-only web console at /web/")
+	fs.BoolVar(&webFlag, "web", false, "enable embedded read-only web console at /zarah/")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -149,7 +149,7 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 			fmt.Fprintf(stderr, "zarah serve: init web console: %v\n", err)
 			return exitRuntime
 		}
-		srv.MountHandler("/web/", webHandler)
+		srv.MountHandler(web.MountPath, webHandler)
 	}
 
 	fmt.Fprintf(stderr, "zarah serve listening on http://%s\n", validatedAddr)

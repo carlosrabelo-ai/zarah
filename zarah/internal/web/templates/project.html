@@ -1,5 +1,5 @@
 {{define "content"}}
-<p><a href="/web/">&larr; Projects</a></p>
+<p><a href="/zarah/">&larr; Projects</a></p>
 <h1 class="mono">{{.RepoID}}</h1>
 <div class="card meta">
   <span>Revision: <strong>{{.Doc.Frontmatter.Revision}}</strong></span>
@@ -53,7 +53,7 @@
   <h2>Daily Logs</h2>
   {{if .LogDates}}
   <ul class="items mono">
-    {{range .LogDates}}<li><a href="/web/projects/{{$.RepoID}}/log/{{.}}">{{.}}</a></li>{{end}}
+    {{range .LogDates}}<li><a href="/zarah/projects/{{$.RepoID}}/log/{{.}}">{{.}}</a></li>{{end}}
   </ul>
   {{else}}<p class="muted">No log files yet.</p>{{end}}
 </div>

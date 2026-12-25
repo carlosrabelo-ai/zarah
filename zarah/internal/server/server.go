@@ -116,7 +116,7 @@ func NewServer(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// MountHandler mounts an additional handler (such as /web/) on the server mux.
+// MountHandler mounts an additional handler (such as /zarah/) on the server mux.
 func (s *Server) MountHandler(pattern string, h http.Handler) {
 	s.mux.Handle(pattern, h)
 }

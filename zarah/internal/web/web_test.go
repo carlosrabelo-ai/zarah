@@ -36,16 +36,16 @@ func TestUnauthenticatedRedirectsToLogin(t *testing.T) {
 	h := newAuthOnlyHandler(testWebToken, func() time.Time { return now })
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/", nil))
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/login" {
-		t.Fatalf("GET /web/ got code=%d loc=%q, want 303 /web/login", rec.Code, rec.Header().Get("Location"))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/zarah/", nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/zarah/login" {
+		t.Fatalf("GET /zarah/ got code=%d loc=%q, want 303 /zarah/login", rec.Code, rec.Header().Get("Location"))
 	}
 	assertSecurityHeaders(t, rec)
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/login", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/zarah/login", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /web/login got code=%d, want 200", rec.Code)
+		t.Fatalf("GET /zarah/login got code=%d, want 200", rec.Code)
 	}
 	assertSecurityHeaders(t, rec)
 }
@@ -56,7 +56,7 @@ func TestLoginCookieAndLogoutFlow(t *testing.T) {
 
 	// Invalid token -> 401.
 	form := url.Values{"token": {"wrong"}}
-	req := httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -66,11 +66,11 @@ func TestLoginCookieAndLogoutFlow(t *testing.T) {
 
 	// Valid token -> 303 with HttpOnly SameSite=Strict cookie.
 	form = url.Values{"token": {testWebToken}}
-	req = httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req = httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/zarah/" {
 		t.Fatalf("valid login got code=%d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	cookies := rec.Result().Cookies()
@@ -78,17 +78,17 @@ func TestLoginCookieAndLogoutFlow(t *testing.T) {
 		t.Fatalf("expected session cookie, got %+v", cookies)
 	}
 	sc := cookies[0]
-	if !sc.HttpOnly || sc.SameSite != http.SameSiteStrictMode || sc.Path != "/web/" {
+	if !sc.HttpOnly || sc.SameSite != http.SameSiteStrictMode || sc.Path != "/zarah/" {
 		t.Fatalf("insecure cookie attributes: %+v", sc)
 	}
 
 	// Dashboard unlocked with valid cookie.
-	req = httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/", nil)
 	req.AddCookie(sc)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("authenticated GET /web/ got %d", rec.Code)
+		t.Fatalf("authenticated GET /zarah/ got %d", rec.Code)
 	}
 	assertSecurityHeaders(t, rec)
 
@@ -98,20 +98,20 @@ func TestLoginCookieAndLogoutFlow(t *testing.T) {
 	if tampered.Value == sc.Value {
 		tampered.Value = sc.Value[:len(sc.Value)-1] + "1"
 	}
-	req = httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/", nil)
 	req.AddCookie(&tampered)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/login" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/zarah/login" {
 		t.Fatalf("tampered cookie got %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 
 	// Logout expires cookie.
-	req = httptest.NewRequest(http.MethodPost, "/web/logout", nil)
+	req = httptest.NewRequest(http.MethodPost, "/zarah/logout", nil)
 	req.AddCookie(sc)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/login" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/zarah/login" {
 		t.Fatalf("logout got %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	outCookies := rec.Result().Cookies()
@@ -142,7 +142,7 @@ func newTestWebHandler(t *testing.T, now time.Time) (http.Handler, *http.Cookie,
 		t.Fatalf("NewHandler: %v", err)
 	}
 	form := url.Values{"token": {testWebToken}}
-	req := httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -183,7 +183,7 @@ func TestDashboardProjectAndLogPages(t *testing.T) {
 	}
 
 	// Dashboard pins _global first even though older.
-	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/zarah/", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -191,14 +191,14 @@ func TestDashboardProjectAndLogPages(t *testing.T) {
 		t.Fatalf("dashboard got %d", rec.Code)
 	}
 	body := rec.Body.String()
-	globalPos := strings.Index(body, "/web/projects/_global")
-	demoPos := strings.Index(body, "/web/projects/demo-000000000001")
+	globalPos := strings.Index(body, "/zarah/projects/_global")
+	demoPos := strings.Index(body, "/zarah/projects/demo-000000000001")
 	if globalPos < 0 || demoPos < 0 || globalPos > demoPos {
 		t.Fatalf("_global must be pinned before project (global=%d demo=%d)", globalPos, demoPos)
 	}
 
 	// Project page shows state section and active handoff card.
-	req = httptest.NewRequest(http.MethodGet, "/web/projects/demo-000000000001", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/projects/demo-000000000001", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -207,7 +207,7 @@ func TestDashboardProjectAndLogPages(t *testing.T) {
 	}
 
 	// Log page renders events.
-	req = httptest.NewRequest(http.MethodGet, "/web/projects/demo-000000000001/log/2026-12-24", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/projects/demo-000000000001/log/2026-12-24", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -217,7 +217,7 @@ func TestDashboardProjectAndLogPages(t *testing.T) {
 
 	// Static CSS works without auth.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/web/static/style.css", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/zarah/static/style.css", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/css") {
 		t.Fatalf("style.css got %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
@@ -228,11 +228,11 @@ func TestPathTraversalRejected400(t *testing.T) {
 	h, cookie, _, _ := newTestWebHandler(t, now)
 
 	for _, target := range []string{
-		"/web/projects/../etc/passwd",
-		"/web/projects/%2e%2e/etc/passwd",
-		"/web/projects/demo-000000000001/log/2026-99-99",
-		"/web/projects/demo-000000000001/log/not-a-date",
-		"/web/projects/INVALID",
+		"/zarah/projects/../etc/passwd",
+		"/zarah/projects/%2e%2e/etc/passwd",
+		"/zarah/projects/demo-000000000001/log/2026-99-99",
+		"/zarah/projects/demo-000000000001/log/not-a-date",
+		"/zarah/projects/INVALID",
 	} {
 		req := httptest.NewRequest(http.MethodGet, target, nil)
 		req.AddCookie(cookie)
@@ -262,9 +262,9 @@ func TestXSSPayloadAutoEscapedAndCSPHeader(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		"/web/projects/demo-000000000001",
-		"/web/projects/demo-000000000001/log/2026-12-24",
-		"/web/search?q=script",
+		"/zarah/projects/demo-000000000001",
+		"/zarah/projects/demo-000000000001/log/2026-12-24",
+		"/zarah/search?q=script",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.AddCookie(cookie)
@@ -302,7 +302,7 @@ func TestSearchPageRendersFTSHits(t *testing.T) {
 		t.Fatalf("UpsertEvent: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/web/search?q=sqlite&repo=demo-000000000001&type=DEAD_END", nil)
+	req := httptest.NewRequest(http.MethodGet, "/zarah/search?q=sqlite&repo=demo-000000000001&type=DEAD_END", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -315,7 +315,7 @@ func TestSearchPageRendersFTSHits(t *testing.T) {
 	}
 
 	// Invalid filter params return 400.
-	req = httptest.NewRequest(http.MethodGet, "/web/search?q=sqlite&type=BAD", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/search?q=sqlite&type=BAD", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -336,7 +336,7 @@ func TestDashboardHidesEmptyLockOnlyDirectory(t *testing.T) {
 		t.Fatalf("write .lock: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/zarah/", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -352,15 +352,15 @@ func TestSearchQueryWithDoubleDotAllowed(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	h, cookie, _, _ := newTestWebHandler(t, now)
 
-	req := httptest.NewRequest(http.MethodGet, "/web/search?q=v1..v2", nil)
+	req := httptest.NewRequest(http.MethodGet, "/zarah/search?q=v1..v2", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /web/search?q=v1..v2 got %d, want 200:\n%s", rec.Code, rec.Body.String())
+		t.Fatalf("GET /zarah/search?q=v1..v2 got %d, want 200:\n%s", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/web/projects/../_global", nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/projects/../_global", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -385,7 +385,7 @@ func TestHandoffOnlyProjectRenders200(t *testing.T) {
 	}
 
 	// Dashboard lists the handoff-only project.
-	req := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/zarah/", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -394,7 +394,7 @@ func TestHandoffOnlyProjectRenders200(t *testing.T) {
 	}
 
 	// Project page renders 200 with active handoff card and empty sections.
-	req = httptest.NewRequest(http.MethodGet, "/web/projects/"+repoID, nil)
+	req = httptest.NewRequest(http.MethodGet, "/zarah/projects/"+repoID, nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -412,7 +412,7 @@ func TestLoginPostFormOnlyAndSecureCookie(t *testing.T) {
 	h := newAuthOnlyHandler(testWebToken, func() time.Time { return now })
 
 	// Query-string token alone must be rejected.
-	req := httptest.NewRequest(http.MethodPost, "/web/login?token="+testWebToken, nil)
+	req := httptest.NewRequest(http.MethodPost, "/zarah/login?token="+testWebToken, nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -422,7 +422,7 @@ func TestLoginPostFormOnlyAndSecureCookie(t *testing.T) {
 
 	// Plain HTTP does not set Secure.
 	form := url.Values{"token": {testWebToken}}
-	req = httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req = httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -434,7 +434,7 @@ func TestLoginPostFormOnlyAndSecureCookie(t *testing.T) {
 	}
 
 	// X-Forwarded-Proto: https sets Secure=true on both login and logout cookies.
-	req = httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+	req = httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	rec = httptest.NewRecorder()
@@ -447,7 +447,7 @@ func TestLoginPostFormOnlyAndSecureCookie(t *testing.T) {
 		t.Fatalf("expected Secure=true with X-Forwarded-Proto: https")
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/web/logout", nil)
+	req = httptest.NewRequest(http.MethodPost, "/zarah/logout", nil)
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.AddCookie(sc)
 	rec = httptest.NewRecorder()
@@ -467,7 +467,7 @@ func TestLoginRateLimit429(t *testing.T) {
 
 	postLogin := func(ip, token string) *httptest.ResponseRecorder {
 		form := url.Values{"token": {token}}
-		req := httptest.NewRequest(http.MethodPost, "/web/login", strings.NewReader(form.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.RemoteAddr = ip + ":12345"
 		rec := httptest.NewRecorder()

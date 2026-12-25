@@ -1,7 +1,7 @@
 {{define "content"}}
 <h1>Search Memory</h1>
 <div class="card">
-  <form method="get" action="/web/search">
+  <form method="get" action="/zarah/search">
     <input type="text" name="q" value="{{.Query}}" placeholder="Search keywords..." size="32">
     <input type="text" name="repo" value="{{.Repo}}" placeholder="repo_id (optional)" size="20">
     <select name="type">
@@ -31,7 +31,7 @@
     <tbody>
       {{range .Hits}}
       <tr>
-        <td><a class="mono" href="/web/projects/{{.RepoID}}">{{.RepoID}}</a></td>
+        <td><a class="mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a></td>
         <td><span class="badge">{{.Type}}</span></td>
         <td>{{.Snippet}}</td>
         <td class="mono muted">{{.Timestamp}}</td>
