@@ -2,13 +2,16 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
@@ -127,6 +130,83 @@ func checkDoctorSpool(dataDir string) DoctorCheck {
 	return DoctorCheck{Name: "spool", Status: doctorStatusOK, Detail: detail}
 }
 
+func redactToken(msg, token string) string {
+	if token == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, token, "[REDACTED]")
+}
+
+func checkDoctorServerHealth(ctx context.Context, client *http.Client, baseURL, version string) DoctorCheck {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/health", nil)
+	if err != nil {
+		return DoctorCheck{Name: "server_health", Status: doctorStatusFail, Detail: err.Error()}
+	}
+	req.Header.Set("User-Agent", "zarah/"+version)
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return DoctorCheck{Name: "server_health", Status: doctorStatusFail, Detail: err.Error()}
+	}
+	defer resp.Body.Close()
+	latency := time.Since(start).Round(time.Millisecond)
+	if resp.StatusCode != http.StatusOK {
+		return DoctorCheck{
+			Name:   "server_health",
+			Status: doctorStatusFail,
+			Detail: fmt.Sprintf("HTTP %d (%s)", resp.StatusCode, latency),
+		}
+	}
+	var payload struct {
+		Version string `json:"version"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload)
+	if payload.Version != "" {
+		return DoctorCheck{
+			Name:   "server_health",
+			Status: doctorStatusOK,
+			Detail: fmt.Sprintf("version=%s latency=%s", payload.Version, latency),
+		}
+	}
+	return DoctorCheck{
+		Name:   "server_health",
+		Status: doctorStatusOK,
+		Detail: fmt.Sprintf("HTTP 200 latency=%s", latency),
+	}
+}
+
+func checkDoctorServerAuth(ctx context.Context, client *http.Client, baseURL, token, version string) DoctorCheck {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/status", nil)
+	if err != nil {
+		return DoctorCheck{Name: "server_auth", Status: doctorStatusFail, Detail: redactToken(err.Error(), token)}
+	}
+	req.Header.Set("User-Agent", "zarah/"+version)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return DoctorCheck{Name: "server_auth", Status: doctorStatusFail, Detail: redactToken(err.Error(), token)}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return DoctorCheck{Name: "server_auth", Status: doctorStatusFail, Detail: "unauthorized (HTTP 401)"}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return DoctorCheck{Name: "server_auth", Status: doctorStatusFail, Detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	}
+	var payload struct {
+		Projects      int `json:"projects"`
+		IndexedEvents int `json:"indexed_events"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload)
+	return DoctorCheck{
+		Name:   "server_auth",
+		Status: doctorStatusOK,
+		Detail: fmt.Sprintf("projects=%d events=%d", payload.Projects, payload.IndexedEvents),
+	}
+}
+
 func checkDoctorPlugins(projectDir string) DoctorCheck {
 	statuses, err := plugins.Status(plugins.ScopeUser, "", projectDir)
 	if err != nil {
@@ -183,6 +263,18 @@ func runDoctor(global GlobalOptions, args []string, stdout, stderr io.Writer, ve
 		checkDoctorIndex(ctx, cfg.DataDir),
 		checkDoctorSpool(cfg.DataDir),
 		checkDoctorPlugins(projectDir),
+	}
+	if cfg.Sync.Enabled && strings.TrimSpace(cfg.Sync.ServerURL) != "" {
+		timeout := time.Duration(cfg.Sync.TimeoutMS) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 1500 * time.Millisecond
+		}
+		client := &http.Client{Timeout: timeout}
+		baseURL := strings.TrimRight(strings.TrimSpace(cfg.Sync.ServerURL), "/")
+		checks = append(checks,
+			checkDoctorServerHealth(ctx, client, baseURL, version),
+			checkDoctorServerAuth(ctx, client, baseURL, cfg.Sync.Token, version),
+		)
 	}
 
 	ok := true
