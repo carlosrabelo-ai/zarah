@@ -2,11 +2,49 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	tmp, err := os.MkdirTemp("", "zarah-cli-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create isolated test dir: %v\n", err)
+		os.Exit(1)
+	}
+	_ = os.Setenv("HOME", tmp)
+	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	_ = os.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	for _, k := range []string{
+		"ZARAH_CONFIG",
+		"ZARAH_DATA_DIR",
+		"ZARAH_MACHINE_ID",
+		"ZARAH_TOKEN_BUDGET",
+		"ZARAH_GLOBAL_TOKEN_BUDGET",
+		"ZARAH_SERVER_URL",
+		"ZARAH_SERVER_TOKEN",
+		"ZARAH_SYNC_ENABLED",
+		"ZARAH_SYNC_TOKEN",
+	} {
+		_ = os.Unsetenv(k)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(tmp)
+	os.Exit(code)
+}
+
+func TestCLITestsIsolatedFromHostConfig(t *testing.T) {
+	cfg, err := loadConfig(GlobalOptions{})
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.Sync.Enabled || cfg.Sync.ServerURL != "" || cfg.Sync.Token != "" {
+		t.Fatalf("test environment leaked host sync config: enabled=%v server_url=%q token_set=%v", cfg.Sync.Enabled, cfg.Sync.ServerURL, cfg.Sync.Token != "")
+	}
+}
 
 func TestVersionCommand(t *testing.T) {
 	tests := []struct {
