@@ -31,6 +31,23 @@ zarah append --type DECISION --tag http --supersedes 0194b8c2-7f1a-7000-8000-1a2
 
 The superseded item leaves active `state.md` immediately while remaining preserved in the append-only daily log under `log/YYYY-MM-DD.md`.
 
+### Expiring and Retracting Events
+
+Attach an optional per-event expiration to any appended note using `--expires` (`YYYY-MM-DD`, `<N>d` between `1` and `3650`, or an RFC3339 UTC timestamp):
+
+```bash
+zarah append --type DECISION --tag migration --expires 7d "Temporary compatibility shim"
+zarah append --type NEXT --tag release --expires 2027-01-31 "Remove legacy v1 endpoint"
+```
+
+To remove an active item immediately without editing `state.md`, append a logical `RETRACT` tombstone with `zarah forget`:
+
+```bash
+zarah forget 0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f --reason "Superseded by new design"
+```
+
+The target leaves `state.md` immediately, the FTS5 index updates, and the `RETRACT` record stays in the append-only daily log and syncs cleanly across machines when `sync.enabled: true`.
+
 ### Cross-Project Preferences with `--global`
 
 Store durable developer preferences (language, coding style, environment invariants) under the reserved `_global` scope (500-token ceiling):
@@ -44,20 +61,31 @@ Keep repository-specific facts inside the project scope so `_global` stays compa
 
 ### Searching History with FTS5
 
-`zarah search` queries the derived SQLite FTS5 index with BM25 ranking:
+`zarah search` queries the derived SQLite FTS5 index with BM25 ranking combined with deterministic recency decay and an active-state boost:
 
 ```bash
 zarah search "sqlite"
 zarah search "auth*" --type DECISION --limit 10
+zarah search "sqlite" --tag sqlite --tag arch --since 2026-01-01 --until 2026-12-31
+zarah search "sqlite" --raw --limit 10
 zarah search "cookie" --all
 zarah search "style" --global
 ```
 
-Use trailing `*` for prefix matching, `--all` to search across every local project, `--global` to restrict results to `_global`, and `--type` to filter by event type.
+Use trailing `*` for prefix matching, repeatable `--tag` (AND semantics), inclusive `--since`/`--until` bounds (`YYYY-MM-DD` or RFC3339 UTC), `--raw` to restore pure BM25 order without recency decay, `--all` to search across every local project, `--global` to restrict results to `_global`, and `--type` to filter by event type.
+
+To inspect the full supersession and retraction chain containing any event UUIDv7:
+
+```bash
+zarah history 0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f
+zarah history 0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f --json
+```
+
+Each node is ordered oldest-to-newest and labeled `active`, `superseded`, `retracted`, or `archived`.
 
 ### Pinning Remote-Less Repositories
 
-Repositories with a Git `origin` remote are identified deterministically across machines regardless of checkout path. For local-only repositories without a remote, pin a stable identifier in `.zarah-id`:
+Repositories with a Git `origin` remote are identified deterministically across machines regardless of checkout path. OpenSSH host aliases defined in `~/.ssh/config` (for example `git@github-work:org/repo.git`) are expanded automatically via `ssh -G` to their canonical hostname and port so different workstations share the same `repo_id` (set `ZARAH_NO_SSH_CONFIG=1` to disable alias lookup). For local-only repositories without a remote, pin a stable identifier in `.zarah-id`:
 
 ```bash
 zarah id --project . --pin
@@ -120,7 +148,13 @@ If you change `ZARAH_DATA_DIR`, also update `ReadWritePaths` in a systemd drop-i
 
 ### Configure Workstations
 
-On each workstation, install `zarah` (`make install` or `sudo dpkg -i dist/zarah_*.deb`) and create `~/.config/zarah/config.yaml`:
+On each workstation, install `zarah` (`make install` or `sudo dpkg -i dist/zarah_*.deb`) and generate a minimal `0600` config with `zarah init`:
+
+```bash
+zarah init --server-url http://10.8.0.1:7842 --token-stdin
+```
+
+`zarah init` writes only non-default overrides atomically with mode `0600`, verifies `/v1/health` and `/v1/status` (skip with `--no-verify`), refuses to overwrite an existing file without `--force`, and never prints the token. The resulting `~/.config/zarah/config.yaml` looks like:
 
 ```yaml
 sync:
@@ -131,7 +165,7 @@ sync:
 
 All other options (`data_dir`, `machine_id`, `include_global`, `sync.timeout_ms`, token ceilings, and TTLs) inherit built-in defaults and only need to be added if you want to override them.
 
-Protect the config file because it holds your bearer token:
+If you create or edit the file manually, protect it because it holds your bearer token:
 
 ```bash
 chmod 600 ~/.config/zarah/config.yaml
@@ -174,6 +208,31 @@ zarah ui --print
 ```
 
 ## Operations and Maintenance
+
+### Running Diagnostics with `zarah doctor`
+
+Run a read-only diagnostic pass over config permissions, resolved `repo_id`, SQLite FTS5 index health, spool status, installed plugins, and remote server connectivity/auth:
+
+```bash
+zarah doctor --project .
+zarah doctor --no-remote
+zarah doctor --json
+```
+
+### Listing and Removing Local Projects
+
+List stored local projects with revisions, token usage, and last update timestamps:
+
+```bash
+zarah projects list
+zarah projects list --json
+```
+
+Remove a stale or test project directory safely (requires `--yes`, refuses to remove `_global`, and automatically reindexes FTS5):
+
+```bash
+zarah projects rm <repo-id> --yes
+```
 
 ### Backing Up `/var/lib/zarah`
 

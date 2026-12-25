@@ -83,13 +83,17 @@ The reserved `_global` identifier stores durable, cross-project developer prefer
 
 ### Append-Only Logs and `SpoolEvent`
 
-Each accepted event is appended to `projects/<repo-id>/log/YYYY-MM-DD.md` using its UTC date and an RFC 9562 UUIDv7 identifier so lexicographical order matches chronological creation order. For remote synchronization, events are serialized as `SpoolEvent` JSON (strict `DisallowUnknownFields`, max 4,096 bytes, `content` max 1,024 bytes, SHA-256 `content_hash` verified on both client and server).
+Each accepted event is appended to `projects/<repo-id>/log/YYYY-MM-DD.md` using its UTC date and an RFC 9562 UUIDv7 identifier so lexicographical order matches chronological creation order. Events may carry an optional RFC3339 UTC `expires_at` field (`expires=<RFC3339>` in the log header comment and `[expires:<RFC3339>]` in `state.md`). Logical retractions use event type `RETRACT` (`EventRetract`) with a required UUIDv7 `supersedes` target. For remote synchronization, events are serialized as `SpoolEvent` JSON (strict `DisallowUnknownFields`, max 4,096 bytes, `content` max 1,024 bytes, SHA-256 `content_hash` verified on both client and server).
 
 ### Derived SQLite FTS5 Index
 
-`index.db` uses pure-Go `modernc.org/sqlite` with `schema_meta`, `indexed_files`, `applied_events`, and `events_fts` (Porter/Unicode61 BM25 ranking weighting `tags` 2.0 and `content` 1.0). If `index.db` is deleted or corrupted, zarah automatically recreates and rebuilds it from Markdown files on disk.
+`index.db` uses pure-Go `modernc.org/sqlite` with `schema_meta`, `indexed_files`, `applied_events`, and `events_fts` (Porter/Unicode61 BM25 ranking weighting `tags` 2.0 and `content` 1.0). Search fetches up to `min(limit*4, 200)` BM25 candidates, applies exact lowercase AND tag filtering and inclusive `[Since, Until]` timestamp bounds in Go, and unless `Raw` is `true`, re-ranks hits deterministically using `decayFactor = 0.3 + 0.7 * exp(-ageDays / 30)` and `stateBoost = 1.15` for `source_kind == "state"` (`effectiveScore = bm25Score * decayFactor * stateBoost`). If `index.db` is deleted or corrupted, zarah automatically recreates and rebuilds it from Markdown files on disk.
 
 ## Deterministic Pipeline
+
+### Project Identity and OpenSSH Alias Normalization
+
+Git `origin` URLs are normalized to a path-agnostic canonical key before hashing into `<repo-id>`. When an SSH remote host does not match a known canonical host directly, zarah runs `ssh -G` with a bounded timeout to expand configured `hostname` and `port` aliases from `~/.ssh/config` so workstations using custom SSH aliases resolve to the same `repo_id`. Setting `ZARAH_NO_SSH_CONFIG=1` disables OpenSSH config expansion.
 
 ### Repository Bootstrap
 
@@ -103,7 +107,11 @@ Read-only handoff lookups (`Load`, `Consume`, `Clear`) check `os.Stat` first so 
 - **Exact dedup**: SHA-256 of `"<type>\x00<canonical content>"`.
 - **Lexical dedup**: Jaccard token similarity with default threshold `0.85`.
 - **Token estimator**: deterministic `(len(utf8_bytes) + 3) / 4`.
-- **Expiration and FIFO caps**: `WIP` expires after 14 days (cap 10); `NEXT` cap 10; `DEAD_END` expires after 90 days (cap 15); `DECISION` cap 25. Under token ceiling pressure, items are evicted deterministically in priority order `WIP` → `NEXT` → `DEAD_END` → `DECISION`.
+- **Expiration, retraction, and FIFO caps**: items carrying `ExpiresAt <= now` are removed across all sections before applying FIFO caps and token-ceiling eviction. `EventRetract` removes any active item matching `ev.Supersedes` without inserting a new `StateItem`. `WIP` expires after 14 days (cap 10); `NEXT` cap 10; `DEAD_END` expires after 90 days (cap 15); `DECISION` cap 25. Under token ceiling pressure, items are evicted deterministically in priority order `WIP` → `NEXT` → `DEAD_END` → `DECISION`.
+
+### Event History Traversal
+
+`Store.EventHistory(repoID, eventID)` parses the repository's daily logs, builds an undirected graph over `Supersedes` edges, traverses the connected component containing `eventID` via BFS, and sorts nodes oldest-to-newest with `uuidv7.Compare`. Against the current `state.md`, each node is labeled `retracted` (when targeted by or typed as `RETRACT`), `superseded` (targeted by a newer non-retract event), `active` (present in `state.md`), or `archived` (evicted or expired).
 
 ### Multi-Machine Conflict Resolution
 
@@ -117,13 +125,15 @@ On `zarah serve`, batches spanning multiple repositories are processed one `repo
 
 ## Embedded Web Console
 
-Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency read-only console at `/zarah/` using Go `embed.FS` and `html/template`. It enforces:
+Passing `--web` (or setting `server.web_enabled: true`) mounts a zero-dependency read-only console at `/zarah/` using Go `embed.FS` and `html/template`, which workstations can open directly with `zarah ui`. It enforces:
 
 - HMAC-SHA256 `zarah_session` cookie (`HttpOnly; SameSite=Strict; Path=/zarah/`, `Secure` under TLS or `X-Forwarded-Proto: https`, 12h TTL)
 - `POST /zarah/login` form-body token only (`PostFormValue`), SHA-256 constant-time digest check, and per-IP rate limiting (10 failures / 1 min → `429 Too Many Requests`)
 - `Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`
-- Path-only pre-mux traversal rejection (`400 Bad Request` on `..` or `%2e%2e`, allowing query strings like `?q=v1..v2`), strict `repo_id` / `YYYY-MM-DD` validation, and `200 OK` rendering for handoff-only projects without `state.md`
+- Path-only pre-mux traversal rejection (`400 Bad Request` on `..` or `%2e%2e`, allowing query strings like `?q=v1..v2`), strict `repo_id` / `YYYY-MM-DD` / UUIDv7 `eventID` validation, and `200 OK` rendering for handoff-only projects without `state.md`
+- Filtered search at `GET /zarah/search` accepting optional `tag`, `since`, and `until` query parameters (`400 Bad Request` on invalid values or `since > until`)
+- Cookie-authenticated event history timeline at `GET /zarah/projects/{repoID}/history/{eventID}` (`400` on invalid IDs, `404` when missing), linked from daily log entries
 
 ## Deployment Topologies
 
