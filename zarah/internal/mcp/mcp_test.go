@@ -135,7 +135,7 @@ func TestToolsListReturnsExactThreeSchemas(t *testing.T) {
 	if err := json.Unmarshal(mustMarshal(t, resp.Result), &list); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"memory_get_state", "memory_append", "memory_search"}
+	want := []string{"memory_get_state", "memory_append", "memory_search", "memory_forget"}
 	if len(list.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(list.Tools), len(want))
 	}

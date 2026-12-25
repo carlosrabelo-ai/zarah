@@ -45,6 +45,10 @@ var schemaAppend = json.RawMessage(`{
       "type": "string",
       "description": "Optional UUIDv7 of an active item replaced by this event."
     },
+    "expires_at": {
+      "type": "string",
+      "description": "Optional expiration (YYYY-MM-DD, <N>d, or RFC3339 UTC timestamp)."
+    },
     "project_path": { "type": "string" },
     "repo_id": { "type": "string" },
     "global": {
@@ -69,5 +73,29 @@ var schemaSearch = json.RawMessage(`{
       "items": { "type": "string", "enum": ["DECISION", "WIP", "NEXT", "DEAD_END"] }
     },
     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+  }
+}`)
+
+var schemaForget = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "description": "UUIDv7 of the active event to retract."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 1024,
+      "description": "Optional retraction reason stored in the daily log."
+    },
+    "project_path": { "type": "string" },
+    "repo_id": { "type": "string" },
+    "global": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, retracts from reserved _global cross-project developer profile."
+    }
   }
 }`)

@@ -9,13 +9,15 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
-// OnAppendFunc is invoked after a non-deduplicated memory_append event is persisted.
+// OnAppendFunc is invoked after a non-deduplicated memory_append or memory_forget event is persisted.
 type OnAppendFunc func(ev memory.Event, remoteURL string) error
 
 // Options configures an MCP server and its memory tool handlers.
@@ -97,6 +99,11 @@ func newToolRegistry(opts Options) *toolRegistry {
 		Description: "Search historical logs and active state with SQLite FTS5 BM25 ranking.",
 		InputSchema: schemaSearch,
 	}, r.handleSearch)
+	r.register(ToolDefinition{
+		Name:        "memory_forget",
+		Description: "Logically retract an active memory event via an append-only RETRACT record.",
+		InputSchema: schemaForget,
+	}, r.handleForget)
 	return r
 }
 
@@ -291,6 +298,7 @@ type appendArgs struct {
 	Content     string   `json:"content"`
 	Tags        []string `json:"tags"`
 	Supersedes  string   `json:"supersedes"`
+	ExpiresAt   string   `json:"expires_at"`
 	ProjectPath string   `json:"project_path"`
 	RepoID      string   `json:"repo_id"`
 	Global      bool     `json:"global"`
@@ -320,6 +328,11 @@ func (r *toolRegistry) handleAppend(ctx context.Context, rawArgs json.RawMessage
 		return nil, false, err
 	}
 
+	expiresAt, err := memory.ParseExpiration(args.ExpiresAt, time.Now().UTC())
+	if err != nil {
+		return err.Error(), true, nil
+	}
+
 	res, err := r.opts.Store.Append(memory.AppendRequest{
 		RepoID:     repoID,
 		RemoteURL:  remoteURL,
@@ -327,6 +340,7 @@ func (r *toolRegistry) handleAppend(ctx context.Context, rawArgs json.RawMessage
 		Content:    args.Content,
 		Tags:       args.Tags,
 		Supersedes: args.Supersedes,
+		ExpiresAt:  expiresAt,
 		MachineID:  r.opts.MachineID,
 	})
 	if err != nil {
@@ -343,6 +357,9 @@ func (r *toolRegistry) handleAppend(ctx context.Context, rawArgs json.RawMessage
 		} else {
 			if upErr := idx.UpsertEvent(ctx, res.Event, res.LogPath); upErr != nil {
 				fmt.Fprintf(r.opts.Stderr, "zarah mcp: upsert index on append: %v\n", upErr)
+			}
+			if upErr := idx.UpsertStateFile(ctx, repoID); upErr != nil {
+				fmt.Fprintf(r.opts.Stderr, "zarah mcp: upsert state index on append: %v\n", upErr)
 			}
 			closeFn()
 		}
@@ -442,5 +459,82 @@ func (r *toolRegistry) handleSearch(ctx context.Context, rawArgs json.RawMessage
 		RepoID: repoID,
 		Total:  len(hits),
 		Hits:   hits,
+	}, false, nil
+}
+
+type forgetArgs struct {
+	EventID     string `json:"event_id"`
+	Reason      string `json:"reason"`
+	ProjectPath string `json:"project_path"`
+	RepoID      string `json:"repo_id"`
+	Global      bool   `json:"global"`
+}
+
+type forgetOutput struct {
+	EventID       string `json:"event_id"`
+	RetractedID   string `json:"retracted_id"`
+	RepoID        string `json:"repo_id"`
+	TokenEstimate int    `json:"token_estimate"`
+	Revision      uint64 `json:"revision"`
+}
+
+func (r *toolRegistry) handleForget(ctx context.Context, rawArgs json.RawMessage) (any, bool, error) {
+	var args forgetArgs
+	if err := decodeStrictArgs(rawArgs, &args); err != nil {
+		return err.Error(), true, nil
+	}
+	eventID := strings.TrimSpace(args.EventID)
+	if _, err := uuidv7.Parse(eventID); err != nil {
+		return err.Error(), true, nil
+	}
+	repoID, remoteURL, isValErr, err := r.resolveScope(args.ProjectPath, args.RepoID, args.Global)
+	if err != nil {
+		if isValErr {
+			return err.Error(), true, nil
+		}
+		return nil, false, err
+	}
+
+	res, err := r.opts.Store.Append(memory.AppendRequest{
+		RepoID:     repoID,
+		RemoteURL:  remoteURL,
+		Type:       memory.EventRetract,
+		Content:    args.Reason,
+		Supersedes: eventID,
+		MachineID:  r.opts.MachineID,
+	})
+	if err != nil {
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return err.Error(), true, nil
+		}
+		return nil, false, err
+	}
+
+	if !res.Deduplicated {
+		if idx, closeFn, idxErr := r.openIndex(ctx); idxErr != nil {
+			fmt.Fprintf(r.opts.Stderr, "zarah mcp: open index on forget: %v\n", idxErr)
+		} else {
+			if upErr := idx.UpsertEvent(ctx, res.Event, res.LogPath); upErr != nil {
+				fmt.Fprintf(r.opts.Stderr, "zarah mcp: upsert index on forget: %v\n", upErr)
+			}
+			if upErr := idx.UpsertStateFile(ctx, repoID); upErr != nil {
+				fmt.Fprintf(r.opts.Stderr, "zarah mcp: upsert state index on forget: %v\n", upErr)
+			}
+			closeFn()
+		}
+		if r.opts.OnAppend != nil {
+			if hookErr := r.opts.OnAppend(res.Event, remoteURL); hookErr != nil {
+				fmt.Fprintf(r.opts.Stderr, "zarah mcp: onAppend hook: %v\n", hookErr)
+			}
+		}
+	}
+
+	return forgetOutput{
+		EventID:       res.Event.ID.String(),
+		RetractedID:   eventID,
+		RepoID:        repoID,
+		TokenEstimate: res.Compaction.TokenEstimate,
+		Revision:      res.Revision,
 	}, false, nil
 }

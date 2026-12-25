@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
@@ -15,10 +16,10 @@ import (
 func TestToolsListSchemas(t *testing.T) {
 	reg := newToolRegistry(Options{DataDir: t.TempDir()})
 	res := reg.list()
-	if len(res.Tools) != 3 {
-		t.Fatalf("expected 3 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 4 {
+		t.Fatalf("expected 4 tools, got %d", len(res.Tools))
 	}
-	want := []string{"memory_get_state", "memory_append", "memory_search"}
+	want := []string{"memory_get_state", "memory_append", "memory_search", "memory_forget"}
 	for i, name := range want {
 		if res.Tools[i].Name != name {
 			t.Fatalf("tool[%d].Name = %q, want %q", i, res.Tools[i].Name, name)
@@ -202,5 +203,160 @@ func TestToolHandlersEndToEnd(t *testing.T) {
 	}
 	if _, e := reg.call(ctx, json.RawMessage(`{}`)); e == nil || e.Code != ErrCodeInvalidParams {
 		t.Fatalf("expected -32602 for missing tool name, got %+v", e)
+	}
+}
+
+func TestMCPMemoryForgetAndExpiresAt(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	repoID := "demo-000000000001"
+
+	var hooked []memory.Event
+	reg := newToolRegistry(Options{
+		DataDir:   dataDir,
+		MachineID: "dev-box",
+		OnAppend: func(ev memory.Event, _ string) error {
+			hooked = append(hooked, ev)
+			return nil
+		},
+	})
+
+	callJSON := func(name string, args any) (ToolCallResult, *RPCError) {
+		t.Helper()
+		rawArgs, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params, err := json.Marshal(ToolCallParams{Name: name, Arguments: rawArgs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reg.call(ctx, params)
+	}
+
+	// 1. memory_append with valid expires_at: "7d".
+	res, rpcErr := callJSON("memory_append", map[string]any{
+		"repo_id":    repoID,
+		"type":       "DECISION",
+		"content":    "Temporary migration shim",
+		"expires_at": "7d",
+	})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("append with expires_at failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	var ap appendOutput
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &ap); err != nil {
+		t.Fatal(err)
+	}
+	if len(hooked) != 1 || hooked[0].ExpiresAt == "" {
+		t.Fatalf("expected hooked event with ExpiresAt, got %+v", hooked)
+	}
+	if _, err := time.Parse(time.RFC3339, hooked[0].ExpiresAt); err != nil {
+		t.Fatalf("expected RFC3339 ExpiresAt, got %q: %v", hooked[0].ExpiresAt, err)
+	}
+
+	res, rpcErr = callJSON("memory_get_state", map[string]any{"repo_id": repoID})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("get_state failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	var st getStateOutput
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(st.StateMarkdown, "Temporary migration shim") || !strings.Contains(st.StateMarkdown, "[expires:") {
+		t.Fatalf("expected state to include content and [expires: marker, got:\n%s", st.StateMarkdown)
+	}
+
+	// 2. memory_append with invalid expires_at returns isError=true.
+	for _, bad := range []string{"0d", "invalid-date"} {
+		r, e := callJSON("memory_append", map[string]any{
+			"repo_id":    repoID,
+			"type":       "DECISION",
+			"content":    "Invalid expiration item",
+			"expires_at": bad,
+		})
+		if e != nil || !r.IsError {
+			t.Fatalf("expected isError=true for expires_at=%q, got res=%+v rpcErr=%+v", bad, r, e)
+		}
+	}
+
+	// 3. memory_forget removes the active item and triggers OnAppend with RETRACT.
+	res, rpcErr = callJSON("memory_forget", map[string]any{
+		"repo_id":  repoID,
+		"event_id": ap.EventID,
+		"reason":   "superseded by new approach",
+	})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("memory_forget failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	var fg forgetOutput
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &fg); err != nil {
+		t.Fatal(err)
+	}
+	if fg.EventID == "" || fg.EventID == ap.EventID || fg.RetractedID != ap.EventID || fg.RepoID != repoID {
+		t.Fatalf("unexpected forgetOutput: %+v (original=%s)", fg, ap.EventID)
+	}
+	if len(hooked) != 2 || hooked[1].Type != memory.EventRetract || hooked[1].Supersedes != ap.EventID {
+		t.Fatalf("expected RETRACT event hooked with Supersedes=%s, got %+v", ap.EventID, hooked)
+	}
+
+	res, rpcErr = callJSON("memory_get_state", map[string]any{"repo_id": repoID})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("get_state after forget failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &st); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(st.StateMarkdown, "Temporary migration shim") {
+		t.Fatalf("expected retracted item removed from state.md, got:\n%s", st.StateMarkdown)
+	}
+
+	// 4. memory_forget with global=true retracts from _global state.
+	res, rpcErr = callJSON("memory_append", map[string]any{
+		"global":  true,
+		"type":    "DECISION",
+		"content": "Temporary global preference",
+	})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("global append failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	var gap appendOutput
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &gap); err != nil {
+		t.Fatal(err)
+	}
+	res, rpcErr = callJSON("memory_forget", map[string]any{
+		"global":   true,
+		"event_id": gap.EventID,
+	})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("global memory_forget failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	res, rpcErr = callJSON("memory_get_state", map[string]any{"repo_id": repoID})
+	if rpcErr != nil || res.IsError {
+		t.Fatalf("get_state after global forget failed: res=%+v rpcErr=%+v", res, rpcErr)
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &st); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(st.GlobalStateMarkdown, "Temporary global preference") {
+		t.Fatalf("expected global item removed from global_state_markdown, got:\n%s", st.GlobalStateMarkdown)
+	}
+
+	// 5. Invalid memory_forget inputs return isError=true without RPC error.
+	invalidForgets := []struct {
+		name string
+		args map[string]any
+	}{
+		{name: "empty event_id", args: map[string]any{"repo_id": repoID, "event_id": ""}},
+		{name: "invalid uuid", args: map[string]any{"repo_id": repoID, "event_id": "not-a-uuid"}},
+		{name: "unknown field", args: map[string]any{"repo_id": repoID, "event_id": ap.EventID, "extra": true}},
+	}
+	for _, tc := range invalidForgets {
+		t.Run(tc.name, func(t *testing.T) {
+			r, e := callJSON("memory_forget", tc.args)
+			if e != nil || !r.IsError {
+				t.Fatalf("expected isError=true for %s, got res=%+v rpcErr=%+v", tc.name, r, e)
+			}
+		})
 	}
 }
