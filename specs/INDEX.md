@@ -17,7 +17,7 @@ Task boxes live in the spec file, not here.
 
 ## Order
 
-`000` → `001` → `002` → `003` → `004` → `005` → `006` → `007` → `008` → `009` → `010` → `011` → `012` → `013` → `014` → `015`.
+`000` → `001` → `002` → `003` → `004` → `005` → `006` → `007` → `008` → `009` → `010` → `011` → `012` → `013` → `014` → `015` → `016` → `017` → `018` → `019` → `020` → `021` → `022`.
 
 Gates:
 
@@ -31,6 +31,13 @@ Gates:
 - Feature and surface specs (`003`..`013`) complete before public documentation ids.
 - Documentation spec `014` (`- Kind: documentation`) is the last numbered id of the initial release; full bilingual README depth and `docs/` guides wait until all code and tests exist. The bootstrap `README*` stubs and `LICENSE` are already present from `001`.
 - Post-release hardening spec `015` resolves security, concurrency, data-integrity, performance, packaging, and hygiene findings, raises `index` and `spool` coverage to ≥ 80%, aligns specs `000`–`014` with post-`014` commits, fixes broken doc snippets, and adds the bilingual user guide (`docs/user-guide*.md`).
+- Follow-up spec `016` resolves OpenSSH host aliases via `ssh -G` in `projectid` so clones using SSH aliases share the same `repo_id` as canonical GitHub/GitLab URLs.
+- Follow-up spec `017` adds read-only diagnostics (`zarah doctor`) and safe project administration (`zarah projects list` / `zarah projects rm --yes`).
+- Follow-up spec `018` adds the GitHub Actions CI workflow (`.github/workflows/ci.yml`) and the core ≥ 80% coverage gate script (`.make/check-coverage.sh`).
+- Follow-up spec `019` adds append-only event retraction (`RETRACT` via `zarah forget` / `memory_forget`) and optional per-event expiration (`--expires` / `expires_at`).
+- Follow-up spec `020` adds deterministic BM25 recency decay, `--tag`/`--since`/`--until`/`--raw` search filters, and supersession/retraction history (`zarah history` and Web timeline).
+- Follow-up spec `021` adds `zarah init` to generate minimal `0600` workstation configs with optional server verification.
+- Documentation spec `022` (`- Kind: documentation`) updates bilingual READMEs, guides, and constitution tables after `016`–`021` are implemented.
 
 ## Specs
 
@@ -52,3 +59,10 @@ Gates:
 | 013 | `done` | 004, 005, 010, 012 | [Web console](013-web-console.md) |
 | 014 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013 | [Documentation](014-documentation.md) |
 | 015 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014 | [Hardening, post-release alignment, and user guide](015-hardening-and-user-guide.md) |
+| 016 | `draft` | 003 | [SSH alias resolution in project identity](016-ssh-alias-project-identity.md) |
+| 017 | `draft` | 001, 003, 004, 005, 008, 011, 012, 013, 016 | [CLI diagnostics and project administration](017-cli-diagnostics-and-admin.md) |
+| 018 | `draft` | 002, 015 | [Continuous integration workflow and coverage gate](018-ci-workflow.md) |
+| 019 | `draft` | 004, 006, 011, 012 | [Event retraction and per-event expiration](019-event-retraction-and-expiration.md) |
+| 020 | `draft` | 004, 005, 006, 013, 019 | [Search recency decay, filters, and event history](020-search-decay-filters-and-history.md) |
+| 021 | `draft` | 001, 011, 012, 017 | [Guided workstation initialization](021-guided-workstation-init.md) |
+| 022 | `draft` | 014, 015, 016, 017, 018, 019, 020, 021 | [Post-v0.1 documentation alignment](022-post-v01-documentation.md) |
