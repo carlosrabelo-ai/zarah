@@ -142,3 +142,83 @@ func TestProjectsListOrderingAndSkipsLockOnly(t *testing.T) {
 		}
 	})
 }
+
+func TestProjectsRemoveGuardsAndReindex(t *testing.T) {
+	dataDir := t.TempDir()
+	const repoID = "demo-000000000001"
+
+	var out, errBuf bytes.Buffer
+	if rc := Run([]string{"--data-dir", dataDir, "append", "--repo-id", repoID, "--type", "DECISION", "zxqremovablemarker"}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("append rc=%d stderr=%s", rc, errBuf.String())
+	}
+
+	// Verify event is searchable before removal.
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "search", "--all", "zxqremovablemarker"}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("search before rm rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "zxqremovablemarker") {
+		t.Fatalf("expected hit before removal:\n%s", out.String())
+	}
+
+	// Guard: _global cannot be removed.
+	out.Reset()
+	errBuf.Reset()
+	if rc := runProjects(GlobalOptions{DataDir: dataDir}, []string{"rm", "_global", "--yes"}, &out, &errBuf); rc != exitUsage || !strings.Contains(errBuf.String(), "cannot remove reserved _global scope") {
+		t.Fatalf("_global guard rc=%d err=%q", rc, errBuf.String())
+	}
+
+	// Guard: invalid repo_id rejected.
+	for _, badID := range []string{"../bad", "INVALID"} {
+		out.Reset()
+		errBuf.Reset()
+		if rc := runProjects(GlobalOptions{DataDir: dataDir}, []string{"rm", badID, "--yes"}, &out, &errBuf); rc != exitUsage || !strings.Contains(errBuf.String(), "invalid repo_id") {
+			t.Fatalf("badID=%q rc=%d err=%q", badID, rc, errBuf.String())
+		}
+	}
+
+	// Guard: missing --yes exits 2 and keeps directory intact.
+	out.Reset()
+	errBuf.Reset()
+	if rc := runProjects(GlobalOptions{DataDir: dataDir}, []string{"rm", repoID}, &out, &errBuf); rc != exitUsage || !strings.Contains(errBuf.String(), "pass --yes to confirm deletion") {
+		t.Fatalf("missing --yes rc=%d err=%q", rc, errBuf.String())
+	}
+	projDir := filepath.Join(dataDir, "projects", repoID)
+	if _, err := os.Stat(projDir); err != nil {
+		t.Fatalf("project directory must still exist without --yes: %v", err)
+	}
+
+	// Missing project returns exit 1.
+	out.Reset()
+	errBuf.Reset()
+	if rc := runProjects(GlobalOptions{DataDir: dataDir}, []string{"rm", "missing-000000000009", "--yes"}, &out, &errBuf); rc != exitRuntime || !strings.Contains(errBuf.String(), "not found") {
+		t.Fatalf("missing project rc=%d err=%q", rc, errBuf.String())
+	}
+
+	// Confirmed removal deletes dir and clears FTS5 hits.
+	out.Reset()
+	errBuf.Reset()
+	if rc := runProjects(GlobalOptions{DataDir: dataDir}, []string{"rm", repoID, "--yes", "--json"}, &out, &errBuf); rc != exitOK {
+		t.Fatalf("rm rc=%d stderr=%s", rc, errBuf.String())
+	}
+	var rep projectRemoveReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("unmarshal rm report: %v\n%s", err, out.String())
+	}
+	if rep.RepoID != repoID || !rep.Removed || !rep.Reindexed {
+		t.Fatalf("unexpected rm report: %+v", rep)
+	}
+	if _, err := os.Stat(projDir); !os.IsNotExist(err) {
+		t.Fatalf("expected project dir removed, stat err=%v", err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "search", "--all", "zxqremovablemarker"}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("search after rm rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if strings.Contains(out.String(), "zxqremovablemarker") {
+		t.Fatalf("stale search hit remained after project removal:\n%s", out.String())
+	}
+}
