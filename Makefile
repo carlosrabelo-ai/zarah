@@ -47,8 +47,8 @@ uninstall: ## Remove from ~/.local/bin (sudo only if needed)
 package: ## Build .deb packages (zarah and zarah-server) into dist/ (requires prior make build-linux)
 	@./.make/package.sh
 
-install-system: ## Install the .deb system-wide (requires prior make package)
+install-system: ## Install to /usr/local/bin (requires prior make build-linux)
 	@./.make/install-system.sh
 
-uninstall-system: ## Remove the system-wide .deb package
+uninstall-system: ## Remove from /usr/local/bin
 	@./.make/uninstall-system.sh

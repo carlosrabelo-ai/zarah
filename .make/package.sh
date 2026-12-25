@@ -219,5 +219,5 @@ rm -rf "$SERVER_STAGE"
 
 echo "Package ready: $OUT"
 echo "Server package ready: $SERVER_OUT"
-echo "Install workstation package with: make install-system"
-echo "Install server package with: dpkg -i $SERVER_OUT"
+echo "Install workstation package manually with: sudo dpkg -i $OUT"
+echo "Install server package manually with: sudo dpkg -i $SERVER_OUT"

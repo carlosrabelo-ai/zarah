@@ -37,21 +37,23 @@ cd zarah
 make build-linux
 ```
 
-Install the release binary to `~/.local/bin` (or set `PREFIX` for a custom prefix):
+Install the release binary to `~/.local/bin` (or set `PREFIX` for a custom prefix), or copy it to `/usr/local/bin` with `make install-system` (`sudo` only if needed):
 
 ```bash
 make install
 make uninstall
+make install-system
+make uninstall-system
 ```
 
 ### Debian Package
 
-`make package` builds both `dist/zarah_<version>_<arch>.deb` (workstation CLI) and `dist/zarah-server_<version>_<arch>.deb` (self-contained systemd sync daemon):
+`make package` builds both `dist/zarah_<version>_<arch>.deb` (workstation CLI) and `dist/zarah-server_<version>_<arch>.deb` (self-contained systemd sync daemon). Installation and removal of `.deb` packages are manual via `dpkg`:
 
 ```bash
 make package
-make install-system
-make uninstall-system
+sudo dpkg -i dist/zarah_*.deb
+sudo dpkg -r zarah
 ```
 
 To install the server daemon on a dedicated host, configure `/etc/zarah/server.env` (safe default `ZARAH_LISTEN=127.0.0.1:7842` with an auto-generated bearer token), and verify the service:
@@ -204,8 +206,8 @@ make quality           # Format, vet, and test
 make install           # Install release binary to ~/.local/bin
 make uninstall         # Remove binary from ~/.local/bin
 make package           # Build zarah and zarah-server .deb packages into dist/
-make install-system    # Install the .deb system-wide (dpkg)
-make uninstall-system  # Remove the system-wide package
+make install-system    # Install binary to /usr/local/bin (sudo only if needed)
+make uninstall-system  # Remove binary from /usr/local/bin (sudo only if needed)
 make deploy HOST=<ip>  # Build and deploy/upgrade zarah-server .deb over SSH
 ```
 

@@ -2,15 +2,15 @@
 set -euo pipefail
 
 BINARY_NAME="${BINARY_NAME:-zarah}"
-PACKAGE_NAME="${PACKAGE_NAME:-$BINARY_NAME}"
+DEST="/usr/local/bin/$BINARY_NAME"
 
-if ! dpkg-query -W -f='${Status}' "$PACKAGE_NAME" 2>/dev/null | grep -q 'install ok installed'; then
-  echo "Not installed: $PACKAGE_NAME"
+if [ ! -e "$DEST" ]; then
+  echo "Not installed: $DEST"
   exit 0
 fi
 
 SUDO=""
-[ "$(id -u)" -eq 0 ] || SUDO="sudo"
+[ "$(id -u)" -eq 0 ] || [ -w "$(dirname "$DEST")" ] || SUDO="sudo"
 
-echo "Removing $PACKAGE_NAME..."
-$SUDO dpkg -r "$PACKAGE_NAME"
+$SUDO rm -f "$DEST"
+echo "Removed: $DEST"

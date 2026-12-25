@@ -18,7 +18,7 @@ From [000-constitution.md](000-constitution.md):
 - Every `.make/*.sh` script starts with `#!/usr/bin/env bash` and `set -euo pipefail`, and has mode `0755`.
 - `build` writes the debug binary to `target/debug/zarah`; `build-linux` writes the static `CGO_ENABLED=0` release binary to `target/release/zarah`.
 - `install`, `package`, and `install-system` never declare build dependencies; they consume the already-built artifact and fail with a clear `hint:` message if missing.
-- System-wide installation goes exclusively through `dpkg -i` / `dpkg -r` using the `.deb` in `dist/` (binary staged at `/usr/bin/zarah`); never copy binaries into `/usr/local/bin` and never add `SYSTEM=1` branches.
+- System-wide copy installation (`make install-system` / `make uninstall-system`) copies/removes `target/release/zarah` directly in `/usr/local/bin` (`sudo` only if needed, no `SYSTEM=1`). Debian `.deb` packages in `dist/` (binary staged at `/usr/bin/zarah`) are installed and removed manually via `sudo dpkg -i` / `sudo dpkg -r`.
 - `quality` runs `fmt`, `lint`, and `test` so automated loops never skip tests.
 
 ## Behavior
@@ -75,10 +75,10 @@ uninstall: ## Remove from ~/.local/bin (sudo only if needed)
 package: ## Build .deb packages into dist/ (requires prior make build-linux)
 	@./.make/package.sh
 
-install-system: ## Install the .deb system-wide (requires prior make package)
+install-system: ## Install to /usr/local/bin (requires prior make build-linux)
 	@./.make/install-system.sh
 
-uninstall-system: ## Remove the system-wide .deb package
+uninstall-system: ## Remove from /usr/local/bin
 	@./.make/uninstall-system.sh
 ```
 
@@ -98,8 +98,8 @@ All ten scripts are executable (`chmod +x .make/*.sh`):
    and exits `1`. Resolves destination `${PREFIX%/}/bin` when `PREFIX` is set, else invoking user's `~/.local/bin` (honoring `SUDO_USER` via `getent passwd`). Copies with `install -D -m 755` (running `sudo -u "$SUDO_USER"` when invoked under `sudo` for a user-home path, or escalating with `sudo` only if destination is not writable).
 6. **`.make/uninstall.sh`**: Removes `${PREFIX%/}/bin/$BINARY_NAME` (when `PREFIX` is set) or invoking user's `~/.local/bin/$BINARY_NAME`. Escalates with `sudo rm -f` only if the parent directory is not writable. Prints `Not installed (checked: <path>)` and exits `0` when absent.
 7. **`.make/package.sh`**: Checks `SRC="$TARGET_DIR/release/$BINARY_NAME"` (exits `1` with `hint:  run make build-linux first` if missing) and `command -v dpkg-deb` (exits `1` with `error: dpkg-deb not found (install dpkg)` if missing). Computes a monotonic Debian `VERSION` (`git describe --tags` stripped of leading `v` when tagged, otherwise `0.1.0+git.<commit-count>.<short-hash>[.dirty]`; manual non-digit overrides are prefixed with `0.1.0+git.`). Determines `ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"`. Builds both `dist/zarah_${VERSION}_${ARCH}.deb` (workstation CLI at `/usr/bin/zarah`) and `dist/zarah-server_${VERSION}_${ARCH}.deb` (self-contained systemd daemon with `Conflicts: zarah`, `Replaces: zarah`, `Recommends: git`, hardened `/lib/systemd/system/zarah.service`, and `0600` conffile `/etc/zarah/server.env` defaulting to `ZARAH_LISTEN=127.0.0.1:7842` with leak-free atomic token generation in `postinst`). Sets explicit `chmod 0755` on staging directories in both packages and removes staging trees after `dpkg-deb --root-owner-group --build`.
-8. **`.make/install-system.sh`**: Locates newest `dist/zarah_*.deb`. If missing, prints `error: no .deb for zarah in <DIST_DIR>` and `hint:  run make build-linux && make package first` and exits `1`. Runs `dpkg -i "$DEB"` (prefixed with `sudo` if `id -u` ≠ 0).
-9. **`.make/uninstall-system.sh`**: Checks `dpkg-query -W -f='${Status}' zarah`. If not installed, prints `Not installed: zarah` and exits `0`. Otherwise runs `dpkg -r zarah` (prefixed with `sudo` if `id -u` ≠ 0).
+8. **`.make/install-system.sh`**: Copies `$TARGET_DIR/release/$BINARY_NAME` to `/usr/local/bin/$BINARY_NAME` with `install -D -m 755` (`sudo` only if non-root and parent dir not writable). Fails with `error: missing binary: <SRC>` and `hint:  run make build-linux first` if missing.
+9. **`.make/uninstall-system.sh`**: Removes `/usr/local/bin/$BINARY_NAME` (`sudo` only if non-root and parent dir not writable). Prints `Not installed: /usr/local/bin/zarah` and exits `0` when absent.
 10. **`.make/deploy.sh`**: Builds/packages (unless `BUILD=0` or `DEB=`) for the remote host's detected architecture and deploys/upgrades `zarah-server_<version>_<arch>.deb` over SSH/SCP to `HOST=<ip-or-host>` using `dpkg -i --force-confdef --force-confold`, with optional atomic `LISTEN=` and `WEB=` overrides for `/etc/zarah/server.env` and `DRY_RUN=1` support.
 
 ### Test fixtures layout (`testdata/`)
