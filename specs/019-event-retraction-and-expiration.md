@@ -1,6 +1,6 @@
 # 019 — Event retraction and per-event expiration
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `004, 006, 011, 012`
 
 ## Goal
@@ -96,4 +96,4 @@ Check a box only in the change that implements that task. One change implements 
 - [x] 019.2 Support `EventRetract` and `expires_at` in `zarah/internal/spool` and reconciler — extend `SpoolEvent` and validation with `TestSpoolEventRetractAndExpiresValidation` and confirm server reconciliation applies retractions and expirations cleanly; verify tests pass.
 - [x] 019.3 Add `--expires` to `zarah append` and implement `zarah forget` — update `zarah/internal/cli/cmd_memory.go` and `cli.go` plus `TestForgetCommandAndAppendExpires` in `cmd_memory_test.go`; verify tests pass.
 - [x] 019.4 Expose `expires_at` and `memory_forget` in `zarah/internal/mcp` — update `tools_schemas.go` and `tools.go` plus `TestMCPMemoryForgetAndExpiresAt` in `tools_test.go`; verify tests pass.
-- [ ] 019.5 Verify coverage and quality gate — confirm `memory` and `spool` coverage remain ≥ 80%, run the CLI checkpoint, and verify `make quality` exits `0`.
+- [x] 019.5 Verify coverage and quality gate — confirm `memory` and `spool` coverage remain ≥ 80%, run the CLI checkpoint, and verify `make quality` exits `0`.

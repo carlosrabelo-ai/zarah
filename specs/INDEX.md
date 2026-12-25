@@ -62,7 +62,7 @@ Gates:
 | 016 | `done` | 003 | [SSH alias resolution in project identity](016-ssh-alias-project-identity.md) |
 | 017 | `done` | 001, 003, 004, 005, 008, 011, 012, 013, 016 | [CLI diagnostics and project administration](017-cli-diagnostics-and-admin.md) |
 | 018 | `done` | 002, 015 | [Continuous integration workflow and coverage gate](018-ci-workflow.md) |
-| 019 | `implementing` | 004, 006, 011, 012 | [Event retraction and per-event expiration](019-event-retraction-and-expiration.md) |
+| 019 | `done` | 004, 006, 011, 012 | [Event retraction and per-event expiration](019-event-retraction-and-expiration.md) |
 | 020 | `draft` | 004, 005, 006, 013, 019 | [Search recency decay, filters, and event history](020-search-decay-filters-and-history.md) |
 | 021 | `draft` | 001, 011, 012, 017 | [Guided workstation initialization](021-guided-workstation-init.md) |
 | 022 | `draft` | 014, 015, 016, 017, 018, 019, 020, 021 | [Post-v0.1 documentation alignment](022-post-v01-documentation.md) |
