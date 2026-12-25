@@ -10,7 +10,7 @@ One sentence: the observable capability that exists when this spec is done (what
 
 ## Invariants
 
-Rules inherited from [000-constitution.md](000-constitution.md) that this spec must keep true. Add only the constraints specific here (Go packages, exported types, import boundaries, limits, error wrapping, concurrency rules, privacy guarantees).
+Rules inherited from [000-constitution.md](000-constitution.md) that this spec must keep true. Add only the constraints that are specific here (Go packages, exported types, import boundaries, limits, error wrapping, concurrency rules, privacy guarantees).
 
 ## Behavior
 
@@ -18,11 +18,11 @@ The rules a caller can observe: Go packages, exported structs, interfaces, funct
 
 ## Acceptance
 
-The tests and human checkpoints that lock the rules above. Name the exact `*_test.go` files, table-driven `Test*` functions, CLI commands, and expected outputs that verify each rule. When this spec exposes a usable surface, include at least one human-runnable checkpoint (`./target/debug/zarah ...` or `make ...`) — not "docs files exist". If the checkpoint is only a named test (no CLI yet), say so explicitly. Weak "files exist / non-empty" acceptance is allowed only on documentation specs.
+The tests and human checkpoints that lock the rules above. Name the test files, test functions (`Test*`), and CLI commands that verify each rule. When this spec exposes a usable surface, include at least one human-runnable checkpoint (binary, CLI, or named test) — not "docs files exist". If the checkpoint is only a named test (no CLI yet), say so explicitly. Weak "files exist / non-empty" acceptance is allowed only on documentation specs.
 
 ## Out of scope
 
-What stays in a later spec. Name the target spec id in backticks (for example: `- Central sync daemon (\`012\`).`).
+What stays in a later spec. Name the spec id in backticks.
 
 ## Tasks
 
