@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    tags:
+      - "v*"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l zarah/)"
+
+      - name: Quality gate
+        run: make quality
+
+      - name: Race detector
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_RACE="$(mktemp -d)"
+          trap 'rm -rf "$TMP_RACE"' EXIT
+          export XDG_CONFIG_HOME="$TMP_RACE/config"
+          export XDG_DATA_HOME="$TMP_RACE/data"
+          export ZARAH_NO_SSH_CONFIG=1
+          unset ZARAH_CONFIG ZARAH_DATA_DIR ZARAH_MACHINE_ID ZARAH_TOKEN_BUDGET \
+            ZARAH_GLOBAL_TOKEN_BUDGET ZARAH_SERVER_URL ZARAH_SERVER_TOKEN \
+            ZARAH_SYNC_ENABLED ZARAH_SYNC_TOKEN
+          go test -race ./...
+
+      - name: Core coverage gate (>= 80%)
+        run: ./.make/check-coverage.sh
+
+      - name: Build release binary and Debian packages
+        run: make build-linux && make package
+
+      - name: Verify Debian packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cli_debs=(dist/zarah_*_amd64.deb)
+          srv_debs=(dist/zarah-server_*_amd64.deb)
+          if [ "${#cli_debs[@]}" -eq 0 ] || [ "${#srv_debs[@]}" -eq 0 ]; then
+            echo "error: expected both zarah and zarah-server amd64 .deb packages in dist/" >&2
+            exit 1
+          fi
+          dpkg-deb --info "${cli_debs[-1]}"
+          dpkg-deb --info "${srv_debs[-1]}"
