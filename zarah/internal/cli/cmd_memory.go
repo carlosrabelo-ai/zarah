@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+	"github.com/carlosrabelo/zarah/zarah/internal/uuidv7"
 )
 
 type stringSliceFlag []string
@@ -96,6 +98,9 @@ func syncIndexAfterAppend(dataDir string, ev memory.Event, logPath string, stder
 	}
 	if err := idx.UpsertEvent(ctx, ev, logPath); err != nil {
 		fmt.Fprintf(stderr, "zarah append: warning: update index: %v\n", err)
+	}
+	if err := idx.UpsertStateFile(ctx, ev.RepoID); err != nil {
+		fmt.Fprintf(stderr, "zarah append: warning: update index state: %v\n", err)
 	}
 }
 
@@ -180,7 +185,7 @@ func runState(global GlobalOptions, args []string, stdout, stderr io.Writer) int
 }
 
 func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	var eventType, supersedes, projectDir, repoIDFlag string
+	var eventType, supersedes, expiresRaw, projectDir, repoIDFlag string
 	var tags stringSliceFlag
 	var force, globalFlag, asJSON bool
 
@@ -189,6 +194,7 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 	fs.StringVar(&eventType, "type", "", "event type (DECISION|WIP|NEXT|DEAD_END)")
 	fs.Var(&tags, "tag", "event tag (repeatable)")
 	fs.StringVar(&supersedes, "supersedes", "", "event UUIDv7 replaced by this event")
+	fs.StringVar(&expiresRaw, "expires", "", "optional expiration (YYYY-MM-DD, <N>d, or RFC3339)")
 	fs.BoolVar(&force, "force", false, "write event even if deduplicated")
 	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
 	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
@@ -197,7 +203,7 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah append --type <DECISION|WIP|NEXT|DEAD_END> [--tag <t> ...] [--supersedes <id>] [--force] [--project <dir>] [--repo-id <id>] [--global] [--json] <content|->")
+			fmt.Fprintln(stdout, "Usage: zarah append --type <DECISION|WIP|NEXT|DEAD_END> [--tag <t> ...] [--supersedes <id>] [--expires <YYYY-MM-DD|Nd|RFC3339>] [--force] [--project <dir>] [--repo-id <id>] [--global] [--json] <content|->")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah append: %v\n", err)
@@ -242,6 +248,12 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 		return code
 	}
 
+	expiresAt, err := memory.ParseExpiration(expiresRaw, time.Now().UTC())
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah append: %v\n", err)
+		return exitUsage
+	}
+
 	res, err := newStoreFromConfig(cfg).Append(memory.AppendRequest{
 		RepoID:     repoID,
 		RemoteURL:  remoteURL,
@@ -249,6 +261,7 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 		Content:    content,
 		Tags:       tags,
 		Supersedes: supersedes,
+		ExpiresAt:  expiresAt,
 		MachineID:  cfg.MachineID,
 		Force:      force,
 	})
@@ -283,5 +296,95 @@ func runAppend(global GlobalOptions, args []string, stdin io.Reader, stdout, std
 	} else {
 		fmt.Fprintf(stdout, "appended %s (rev=%d, tokens=%d)\n", res.Event.ID.String(), res.Revision, res.Compaction.TokenEstimate)
 	}
+	return exitOK
+}
+
+func runForget(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
+	leading, rest := splitLeadingTarget(args)
+	var projectDir, repoIDFlag, reason string
+	var globalFlag, asJSON bool
+
+	fs := flag.NewFlagSet("forget", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
+	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
+	fs.BoolVar(&globalFlag, "global", false, "retract from global cross-project state (_global)")
+	fs.StringVar(&reason, "reason", "", "optional retraction reason stored in the daily log")
+	fs.BoolVar(&asJSON, "json", false, "output result as JSON")
+
+	if err := fs.Parse(rest); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: zarah forget <event-id> [--project <dir>] [--repo-id <id>] [--global] [--reason <text>] [--json]")
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah forget: %v\n", err)
+		return exitUsage
+	}
+
+	var eventID string
+	if leading != "" {
+		if fs.NArg() != 0 {
+			fmt.Fprintf(stderr, "zarah forget: unexpected argument %q\n", fs.Arg(0))
+			return exitUsage
+		}
+		eventID = leading
+	} else {
+		if fs.NArg() != 1 {
+			fmt.Fprintln(stderr, "zarah forget: expected exactly one <event-id> argument")
+			return exitUsage
+		}
+		eventID = fs.Arg(0)
+	}
+
+	if _, err := uuidv7.Parse(eventID); err != nil {
+		fmt.Fprintf(stderr, "zarah forget: %v\n", err)
+		return exitUsage
+	}
+
+	cfg, err := loadConfig(global)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah forget: %v\n", err)
+		return exitUsage
+	}
+
+	repoID, remoteURL, code, err := resolveRepoScope(projectDir, repoIDFlag, globalFlag, cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah forget: %v\n", err)
+		return code
+	}
+
+	res, err := newStoreFromConfig(cfg).Append(memory.AppendRequest{
+		RepoID:     repoID,
+		RemoteURL:  remoteURL,
+		Type:       memory.EventRetract,
+		Content:    reason,
+		Supersedes: eventID,
+		MachineID:  cfg.MachineID,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah forget: %v\n", err)
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return exitUsage
+		}
+		return exitRuntime
+	}
+
+	syncIndexAfterAppend(cfg.DataDir, res.Event, res.LogPath, stderr)
+	if cfg.Sync.Enabled {
+		if err := enqueueSpoolEvent(cfg.DataDir, res.Event, remoteURL); err != nil {
+			fmt.Fprintf(stderr, "zarah forget: warning: enqueue spool: %v\n", err)
+		}
+	}
+
+	if asJSON {
+		if err := writeIndentedJSON(stdout, res); err != nil {
+			fmt.Fprintf(stderr, "zarah forget: encode json: %v\n", err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	fmt.Fprintf(stdout, "retracted %s via %s (rev=%d, tokens=%d)\n", eventID, res.Event.ID.String(), res.Revision, res.Compaction.TokenEstimate)
 	return exitOK
 }

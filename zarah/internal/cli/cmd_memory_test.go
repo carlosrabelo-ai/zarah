@@ -8,6 +8,7 @@ import (
 
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
+	"github.com/carlosrabelo/zarah/zarah/internal/spool"
 )
 
 func TestStateAndAppendCommands(t *testing.T) {
@@ -168,5 +169,79 @@ func TestStateAndAppendValidationErrors(t *testing.T) {
 				t.Fatalf("expected size limit message, got %q", errBuf.String())
 			}
 		})
+	}
+}
+
+func TestForgetCommandAndAppendExpires(t *testing.T) {
+	dataDir := t.TempDir()
+	const repoID = "demo-000000000001"
+
+	var out, errBuf bytes.Buffer
+	if rc := Run([]string{"forget", "--help"}, nil, &out, &errBuf, "dev"); rc != exitOK || !strings.Contains(out.String(), "Usage: zarah forget") {
+		t.Fatalf("forget help rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "forget", "bad-uuid"}, nil, &out, &errBuf, "dev"); rc != exitUsage {
+		t.Fatalf("bad uuid rc=%d, want 2 (err=%q)", rc, errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "append", "--repo-id", repoID, "--type", "DECISION", "--expires", "bogus", "Temp note"}, nil, &out, &errBuf, "dev"); rc != exitUsage {
+		t.Fatalf("invalid --expires rc=%d, want 2 (err=%q)", rc, errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "append", "--repo-id", repoID, "--type", "DECISION", "--expires", "7d", "--json", "Temporary workaround note"}, nil, &out, &errBuf, "dev"); rc != exitOK {
+		t.Fatalf("append --expires rc=%d err=%q", rc, errBuf.String())
+	}
+	var appRes memory.AppendResult
+	if err := json.Unmarshal(out.Bytes(), &appRes); err != nil {
+		t.Fatalf("unmarshal append: %v\n%s", err, out.String())
+	}
+	if appRes.Event.ExpiresAt == "" {
+		t.Fatalf("expected expires_at set on appended event: %+v", appRes.Event)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "state", "--repo-id", repoID}, nil, &out, &errBuf, "dev"); rc != exitOK {
+		t.Fatalf("state rc=%d err=%q", rc, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "[expires:"+appRes.Event.ExpiresAt+"]") {
+		t.Fatalf("state.md missing [expires:...]:\n%s", out.String())
+	}
+
+	// Enable sync to verify RETRACT enqueues into spool.
+	t.Setenv("ZARAH_SYNC_ENABLED", "true")
+	out.Reset()
+	errBuf.Reset()
+	targetID := appRes.Event.ID.String()
+	if rc := Run([]string{"--data-dir", dataDir, "forget", targetID, "--repo-id", repoID, "--reason", "obsolete", "--json"}, nil, &out, &errBuf, "dev"); rc != exitOK {
+		t.Fatalf("forget rc=%d err=%q", rc, errBuf.String())
+	}
+	var retRes memory.AppendResult
+	if err := json.Unmarshal(out.Bytes(), &retRes); err != nil {
+		t.Fatalf("unmarshal forget: %v\n%s", err, out.String())
+	}
+	if retRes.Event.Type != memory.EventRetract || retRes.Event.Supersedes != targetID || retRes.Event.Content != "obsolete" {
+		t.Fatalf("unexpected retract result: %+v", retRes.Event)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "state", "--repo-id", repoID}, nil, &out, &errBuf, "dev"); rc != exitOK {
+		t.Fatalf("state after forget rc=%d err=%q", rc, errBuf.String())
+	}
+	if strings.Contains(out.String(), "Temporary workaround note") {
+		t.Fatalf("retracted item still present in state.md:\n%s", out.String())
+	}
+
+	st, err := spool.NewQueue(dataDir).Status()
+	if err != nil || st.Pending != 1 {
+		t.Fatalf("expected 1 pending RETRACT spool event, got %+v err=%v", st, err)
 	}
 }
