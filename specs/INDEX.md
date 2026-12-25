@@ -59,7 +59,7 @@ Gates:
 | 013 | `done` | 004, 005, 010, 012 | [Web console](013-web-console.md) |
 | 014 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013 | [Documentation](014-documentation.md) |
 | 015 | `done` | 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014 | [Hardening, post-release alignment, and user guide](015-hardening-and-user-guide.md) |
-| 016 | `implementing` | 003 | [SSH alias resolution in project identity](016-ssh-alias-project-identity.md) |
+| 016 | `done` | 003 | [SSH alias resolution in project identity](016-ssh-alias-project-identity.md) |
 | 017 | `draft` | 001, 003, 004, 005, 008, 011, 012, 013, 016 | [CLI diagnostics and project administration](017-cli-diagnostics-and-admin.md) |
 | 018 | `draft` | 002, 015 | [Continuous integration workflow and coverage gate](018-ci-workflow.md) |
 | 019 | `draft` | 004, 006, 011, 012 | [Event retraction and per-event expiration](019-event-retraction-and-expiration.md) |

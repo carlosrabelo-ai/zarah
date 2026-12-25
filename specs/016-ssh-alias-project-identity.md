@@ -1,6 +1,6 @@
 # 016 — SSH alias resolution in project identity
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `003`
 
 ## Goal
@@ -90,4 +90,4 @@ Check a box only in the change that implements that task. One change implements 
 
 - [x] 016.1 Implement `ResolveSSHHost` and `NormalizeRemoteURLWithSSH` — add `zarah/internal/projectid/ssh_config.go` with host safety validation, bounded `ssh -G -- <host>` lookup, and unit tests in `zarah/internal/projectid/ssh_config_test.go`; verify tests pass.
 - [x] 016.2 Wire SSH alias resolution into `projectid.Resolve` — update `identityFromRemote` in `zarah/internal/projectid/projectid.go` to use `NormalizeRemoteURLWithSSH` via testable `sshHostResolver` and add `TestResolveGitOriginWithSSHAlias` in `projectid_test.go`; verify tests pass.
-- [ ] 016.3 Isolate `ZARAH_NO_SSH_CONFIG=1` in test harnesses — set `ZARAH_NO_SSH_CONFIG=1` in `zarah/internal/cli/cli_test.go` (`TestMain`) and `.make/test.sh`; verify `go test -cover ./zarah/internal/projectid/...` is ≥ 80% and `make quality` exits `0`.
+- [x] 016.3 Isolate `ZARAH_NO_SSH_CONFIG=1` in test harnesses — set `ZARAH_NO_SSH_CONFIG=1` in `zarah/internal/cli/cli_test.go` (`TestMain`) and `.make/test.sh`; verify `go test -cover ./zarah/internal/projectid/...` is ≥ 80% and `make quality` exits `0`.

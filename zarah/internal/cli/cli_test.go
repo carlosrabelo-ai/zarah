@@ -18,6 +18,7 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("HOME", tmp)
 	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	_ = os.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	_ = os.Setenv("ZARAH_NO_SSH_CONFIG", "1")
 	for _, k := range []string{
 		"ZARAH_CONFIG",
 		"ZARAH_DATA_DIR",
@@ -37,6 +38,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestCLITestsIsolatedFromHostConfig(t *testing.T) {
+	if os.Getenv("ZARAH_NO_SSH_CONFIG") != "1" {
+		t.Fatalf("expected ZARAH_NO_SSH_CONFIG=1 in isolated CLI test environment")
+	}
 	cfg, err := loadConfig(GlobalOptions{})
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
