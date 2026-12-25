@@ -116,6 +116,9 @@ func ApplyEventToState(doc *StateDoc, ev Event, threshold float64) (bool, string
 	if ev.Supersedes != "" {
 		RemoveItemByID(doc, ev.Supersedes)
 	}
+	if ev.Type == EventRetract {
+		return false, ""
+	}
 
 	evHash := ev.ContentHash
 	if evHash == "" {
@@ -149,6 +152,7 @@ func ApplyEventToState(doc *StateDoc, ev Event, threshold float64) (bool, string
 		Content:     collapseSingleLine(ev.Content),
 		Tags:        ev.Tags,
 		ContentHash: evHash,
+		ExpiresAt:   ev.ExpiresAt,
 	})
 	return false, ""
 }

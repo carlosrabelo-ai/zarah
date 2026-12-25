@@ -33,7 +33,7 @@ func FormatLogEntry(ev Event) string {
 		machineID = "local"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%sid=%s ts=%s type=%s machine=%s hash=%s tags=%s supersedes=%s%s\n",
+	fmt.Fprintf(&b, "%sid=%s ts=%s type=%s machine=%s hash=%s tags=%s supersedes=%s",
 		logEventPrefix,
 		idStr,
 		ts.Format(time.RFC3339),
@@ -42,8 +42,12 @@ func FormatLogEntry(ev Event) string {
 		hash,
 		strings.Join(ev.Tags, ","),
 		ev.Supersedes,
-		logEventSuffix,
 	)
+	if ev.ExpiresAt != "" {
+		fmt.Fprintf(&b, " expires=%s", ev.ExpiresAt)
+	}
+	b.WriteString(logEventSuffix)
+	b.WriteByte('\n')
 	fmt.Fprintf(&b, "### [%s] %s (%s)\n\n", ts.Format("15:04:05Z"), ev.Type, idStr[:8])
 	b.WriteString(strings.TrimRight(ev.Content, "\n"))
 	b.WriteString("\n\n---\n\n")
@@ -119,6 +123,10 @@ func parseLogHeaderLine(line, repoID string) (Event, error) {
 	if err := ValidateSupersedes(fields["supersedes"]); err != nil {
 		return Event{}, err
 	}
+	expiresAt, err := ValidateExpiresAt(fields["expires"])
+	if err != nil {
+		return Event{}, err
+	}
 
 	return Event{
 		ID:          id,
@@ -129,6 +137,7 @@ func parseLogHeaderLine(line, repoID string) (Event, error) {
 		MachineID:   fields["machine"],
 		ContentHash: fields["hash"],
 		Supersedes:  fields["supersedes"],
+		ExpiresAt:   expiresAt,
 	}, nil
 }
 

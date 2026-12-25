@@ -21,8 +21,9 @@ const (
 )
 
 var (
-	stateItemPattern = regexp.MustCompile(`^- \[([^\]]+)\] \[(DECISION|WIP|NEXT|FAILED)\] \(id:([^)]+)\) (.+)$`)
-	trailingTagsRe   = regexp.MustCompile(` \[tags:([a-z0-9._,-]+)\]$`)
+	stateItemPattern  = regexp.MustCompile(`^- \[([^\]]+)\] \[(DECISION|WIP|NEXT|FAILED)\] \(id:([^)]+)\) (.+)$`)
+	trailingTagsRe    = regexp.MustCompile(` \[tags:([a-z0-9._,-]+)\]$`)
+	trailingExpiresRe = regexp.MustCompile(` \[expires:([^\]]+)\]$`)
 )
 
 func collapseSingleLine(text string) string {
@@ -110,6 +111,11 @@ func writeSection(b *strings.Builder, heading string, items []StateItem) {
 		b.WriteString(item.ID)
 		b.WriteString(") ")
 		b.WriteString(collapseSingleLine(item.Content))
+		if item.ExpiresAt != "" {
+			b.WriteString(" [expires:")
+			b.WriteString(item.ExpiresAt)
+			b.WriteByte(']')
+		}
 		if len(item.Tags) > 0 {
 			b.WriteString(" [tags:")
 			b.WriteString(strings.Join(item.Tags, ","))
@@ -194,6 +200,14 @@ func parseStateItemLine(line string) (StateItem, error) {
 		}
 	}
 
+	var expiresAt string
+	if em := trailingExpiresRe.FindStringSubmatchIndex(content); em != nil {
+		if normalized, expErr := ValidateExpiresAt(content[em[2]:em[3]]); expErr == nil {
+			expiresAt = normalized
+			content = strings.TrimSpace(content[:em[0]])
+		}
+	}
+
 	return StateItem{
 		ID:          idStr,
 		Timestamp:   ts,
@@ -201,6 +215,7 @@ func parseStateItemLine(line string) (StateItem, error) {
 		Content:     content,
 		Tags:        tags,
 		ContentHash: ComputeContentHash(evType, content),
+		ExpiresAt:   expiresAt,
 	}, nil
 }
 

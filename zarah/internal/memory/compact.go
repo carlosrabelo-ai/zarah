@@ -35,6 +35,20 @@ func filterTTL(items []StateItem, cutoff time.Time, evicted *[]string) []StateIt
 	return kept
 }
 
+func filterExpiredAt(items []StateItem, now time.Time, evicted *[]string) []StateItem {
+	kept := make([]StateItem, 0, len(items))
+	for _, item := range items {
+		if item.ExpiresAt != "" {
+			if exp, ok := parseItemTime(item.ExpiresAt); ok && !exp.After(now) {
+				*evicted = append(*evicted, item.ID)
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	return kept
+}
+
 func capFIFO(items []StateItem, maxItems int, evicted *[]string) []StateItem {
 	sorted := sortItems(items)
 	if len(sorted) <= maxItems {
@@ -136,8 +150,14 @@ func compactDoc(doc *StateDoc, now time.Time, cfg CompactionConfig, bumpOnEvict 
 	var evicted []string
 	bumped := false
 
-	// Step 1: TTL expiration (WIP and DEAD_END only).
+	// Step 0: Per-event explicit expiration across all types.
 	wip, next := splitCurrentAndNext(doc.CurrentAndNext)
+	doc.Decisions = filterExpiredAt(doc.Decisions, nowUTC, &evicted)
+	wip = filterExpiredAt(wip, nowUTC, &evicted)
+	next = filterExpiredAt(next, nowUTC, &evicted)
+	doc.DeadEnds = filterExpiredAt(doc.DeadEnds, nowUTC, &evicted)
+
+	// Step 1: TTL expiration (WIP and DEAD_END only).
 	wip = filterTTL(wip, nowUTC.AddDate(0, 0, -cfg.WIPTTLDays), &evicted)
 	doc.DeadEnds = filterTTL(doc.DeadEnds, nowUTC.AddDate(0, 0, -cfg.DeadEndTTLDays), &evicted)
 

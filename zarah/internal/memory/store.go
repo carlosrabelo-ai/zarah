@@ -85,6 +85,10 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 		return AppendResult{}, err
 	}
 
+	expiresAt, err := ValidateExpiresAt(req.ExpiresAt)
+	if err != nil {
+		return AppendResult{}, err
+	}
 	ev := Event{
 		ID:          id,
 		RepoID:      req.RepoID,
@@ -95,6 +99,7 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 		MachineID:   machineID,
 		ContentHash: ComputeContentHash(req.Type, content),
 		Supersedes:  req.Supersedes,
+		ExpiresAt:   expiresAt,
 	}
 
 	var result AppendResult
@@ -121,16 +126,19 @@ func (s *Store) Append(req AppendRequest) (AppendResult, error) {
 			if ev.Supersedes != "" {
 				RemoveItemByID(&doc, ev.Supersedes)
 			}
-			evTS := ev.Timestamp.UTC().Format(time.RFC3339)
-			target := sectionForType(&doc, ev.Type)
-			*target = append(*target, StateItem{
-				ID:          ev.ID.String(),
-				Timestamp:   evTS,
-				Type:        ev.Type,
-				Content:     collapseSingleLine(ev.Content),
-				Tags:        ev.Tags,
-				ContentHash: ev.ContentHash,
-			})
+			if ev.Type != EventRetract {
+				evTS := ev.Timestamp.UTC().Format(time.RFC3339)
+				target := sectionForType(&doc, ev.Type)
+				*target = append(*target, StateItem{
+					ID:          ev.ID.String(),
+					Timestamp:   evTS,
+					Type:        ev.Type,
+					Content:     collapseSingleLine(ev.Content),
+					Tags:        ev.Tags,
+					ContentHash: ev.ContentHash,
+					ExpiresAt:   ev.ExpiresAt,
+				})
+			}
 		}
 
 		logPath := s.logPathForTime(req.RepoID, now)
@@ -203,6 +211,13 @@ func (s *Store) AppendExactEvent(ev Event, remoteURL string, now time.Time) (boo
 	if err := ValidateSupersedes(ev.Supersedes); err != nil {
 		return false, CompactionReport{}, err
 	}
+	if ev.Type == EventRetract && ev.Supersedes == "" {
+		return false, CompactionReport{}, validationErrf("retract event requires a valid supersedes event_id")
+	}
+	expiresAt, err := ValidateExpiresAt(ev.ExpiresAt)
+	if err != nil {
+		return false, CompactionReport{}, err
+	}
 	machineID, err := NormalizeMachineID(ev.MachineID)
 	if err != nil {
 		return false, CompactionReport{}, err
@@ -210,6 +225,7 @@ func (s *Store) AppendExactEvent(ev Event, remoteURL string, now time.Time) (boo
 
 	ev.Content = content
 	ev.Tags = tags
+	ev.ExpiresAt = expiresAt
 	ev.MachineID = machineID
 	ev.Timestamp = ev.Timestamp.UTC()
 	if ev.ContentHash == "" {

@@ -1,6 +1,6 @@
 # 019 — Event retraction and per-event expiration
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `004, 006, 011, 012`
 
 ## Goal
@@ -92,7 +92,7 @@ From [000-constitution.md](000-constitution.md):
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 019.1 Add `EventRetract`, `ExpiresAt`, and `ParseExpiration` in `zarah/internal/memory` — update `types.go`, `log.go`, `state.go`, `reduce.go`, and `compact.go` with unit tests (`TestParseExpirationFormats`, `TestRetractRemovesActiveItemAndPersistsLog`, `TestPerEventExpirationCompactsAllTypes`); verify tests pass.
+- [x] 019.1 Add `EventRetract`, `ExpiresAt`, and `ParseExpiration` in `zarah/internal/memory` — update `types.go`, `log.go`, `state.go`, `reduce.go`, and `compact.go` with unit tests (`TestParseExpirationFormats`, `TestRetractRemovesActiveItemAndPersistsLog`, `TestPerEventExpirationCompactsAllTypes`); verify tests pass.
 - [ ] 019.2 Support `EventRetract` and `expires_at` in `zarah/internal/spool` and reconciler — extend `SpoolEvent` and validation with `TestSpoolEventRetractAndExpiresValidation` and confirm server reconciliation applies retractions and expirations cleanly; verify tests pass.
 - [ ] 019.3 Add `--expires` to `zarah append` and implement `zarah forget` — update `zarah/internal/cli/cmd_memory.go` and `cli.go` plus `TestForgetCommandAndAppendExpires` in `cmd_memory_test.go`; verify tests pass.
 - [ ] 019.4 Expose `expires_at` and `memory_forget` in `zarah/internal/mcp` — update `tools_schemas.go` and `tools.go` plus `TestMCPMemoryForgetAndExpiresAt` in `tools_test.go`; verify tests pass.

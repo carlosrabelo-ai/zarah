@@ -20,9 +20,10 @@ func TestParseEventType(t *testing.T) {
 		{"WIP", EventWIP, ""},
 		{"NEXT", EventNext, ""},
 		{"DEAD_END", EventDeadEnd, ""},
-		{"FAILED", "", `invalid event type "FAILED": expected DECISION, WIP, NEXT, or DEAD_END`},
-		{"", "", `invalid event type "": expected DECISION, WIP, NEXT, or DEAD_END`},
-		{"decision", "", `invalid event type "decision": expected DECISION, WIP, NEXT, or DEAD_END`},
+		{"RETRACT", EventRetract, ""},
+		{"FAILED", "", `invalid event type "FAILED": expected DECISION, WIP, NEXT, DEAD_END, or RETRACT`},
+		{"", "", `invalid event type "": expected DECISION, WIP, NEXT, DEAD_END, or RETRACT`},
+		{"decision", "", `invalid event type "decision": expected DECISION, WIP, NEXT, DEAD_END, or RETRACT`},
 	}
 
 	for _, tc := range tests {

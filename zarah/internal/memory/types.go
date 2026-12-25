@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,7 @@ const (
 	EventWIP      EventType = "WIP"
 	EventNext     EventType = "NEXT"
 	EventDeadEnd  EventType = "DEAD_END"
+	EventRetract  EventType = "RETRACT"
 )
 
 // ValidationError represents a caller input or schema validation error.
@@ -72,6 +74,7 @@ type Event struct {
 	MachineID   string    `json:"machine_id"`
 	ContentHash string    `json:"content_hash"`
 	Supersedes  string    `json:"supersedes,omitempty"`
+	ExpiresAt   string    `json:"expires_at,omitempty"`
 }
 
 // StateCounts summarizes active item counts in state.md frontmatter.
@@ -102,6 +105,7 @@ type StateItem struct {
 	Content     string
 	Tags        []string
 	ContentHash string
+	ExpiresAt   string
 }
 
 // StateDoc represents a parsed state.md document.
@@ -183,6 +187,7 @@ type AppendRequest struct {
 	Content    string
 	Tags       []string
 	Supersedes string
+	ExpiresAt  string
 	MachineID  string
 	Force      bool
 	Now        time.Time
@@ -210,9 +215,62 @@ func ParseEventType(raw string) (EventType, error) {
 		return EventNext, nil
 	case EventDeadEnd:
 		return EventDeadEnd, nil
+	case EventRetract:
+		return EventRetract, nil
 	default:
-		return "", validationErrf("invalid event type %q: expected DECISION, WIP, NEXT, or DEAD_END", raw)
+		return "", validationErrf("invalid event type %q: expected DECISION, WIP, NEXT, DEAD_END, or RETRACT", raw)
 	}
+}
+
+var (
+	relDaysPattern = regexp.MustCompile(`^([0-9]+)[dD]$`)
+	dateOnlyRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+)
+
+// ValidateExpiresAt accepts an empty string or a valid RFC3339 timestamp,
+// normalizing non-empty values to UTC RFC3339.
+func ValidateExpiresAt(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	t, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return "", validationErrf("invalid expires_at %q: expected RFC3339 timestamp", raw)
+	}
+	return t.UTC().Format(time.RFC3339), nil
+}
+
+// ParseExpiration accepts "", "YYYY-MM-DD" (normalized to 23:59:59Z),
+// "<N>d" (1..3650 days from now in UTC), or RFC3339 UTC timestamp.
+func ParseExpiration(raw string, now time.Time) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if m := relDaysPattern.FindStringSubmatch(trimmed); m != nil {
+		days, err := strconv.Atoi(m[1])
+		if err != nil || days < 1 || days > 3650 {
+			return "", validationErrf("invalid expiration %q: days must be between 1 and 3650", raw)
+		}
+		return now.AddDate(0, 0, days).Format(time.RFC3339), nil
+	}
+	if dateOnlyRe.MatchString(trimmed) {
+		t, err := time.Parse("2006-01-02", trimmed)
+		if err != nil {
+			return "", validationErrf("invalid expiration date %q: expected YYYY-MM-DD", raw)
+		}
+		return t.UTC().Format("2006-01-02") + "T23:59:59Z", nil
+	}
+	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return t.UTC().Format(time.RFC3339), nil
+	}
+	return "", validationErrf("invalid expiration %q: expected YYYY-MM-DD, <N>d, or RFC3339", raw)
 }
 
 // ValidateContent trims raw content and checks non-empty and 1024-byte UTF-8 bounds.
@@ -271,7 +329,16 @@ func (r AppendRequest) Validate() (string, []string, error) {
 	if _, err := ParseEventType(string(r.Type)); err != nil {
 		return "", nil, err
 	}
-	content, err := ValidateContent(r.Content)
+	rawContent := r.Content
+	if r.Type == EventRetract {
+		if r.Supersedes == "" {
+			return "", nil, validationErrf("retract event requires a valid supersedes event_id")
+		}
+		if strings.TrimSpace(rawContent) == "" {
+			rawContent = "retracted"
+		}
+	}
+	content, err := ValidateContent(rawContent)
 	if err != nil {
 		return "", nil, err
 	}
@@ -280,6 +347,9 @@ func (r AppendRequest) Validate() (string, []string, error) {
 		return "", nil, err
 	}
 	if err := ValidateSupersedes(r.Supersedes); err != nil {
+		return "", nil, err
+	}
+	if _, err := ValidateExpiresAt(r.ExpiresAt); err != nil {
 		return "", nil, err
 	}
 	if _, err := NormalizeMachineID(r.MachineID); err != nil {
