@@ -82,6 +82,24 @@ func TestPluginCommandsEndToEnd(t *testing.T) {
 		}
 	}
 
+	// Export commandcode Agent Plugin 1.0.0 bundle.
+	ccExportDir := t.TempDir()
+	out.Reset()
+	errBuf.Reset()
+	rc = Run([]string{"plugin", "export", "--tool", "commandcode", "--out", ccExportDir, "--bin", "/usr/local/bin/zarah", "--json"}, strings.NewReader(""), &out, &errBuf, "0.5.0")
+	if rc != 0 {
+		t.Fatalf("plugin export commandcode failed: code=%d err=%q", rc, errBuf.String())
+	}
+	for _, rel := range []string{
+		"plugin.json",
+		"mcp.json",
+		filepath.Join("skills", "zarah-memory", "SKILL.md"),
+	} {
+		if _, err := os.Stat(filepath.Join(ccExportDir, rel)); err != nil {
+			t.Fatalf("expected exported commandcode file %s missing: %v", rel, err)
+		}
+	}
+
 	// Uninstall antigravity and confirm list reports installed=false.
 	out.Reset()
 	errBuf.Reset()
@@ -116,7 +134,7 @@ func TestPluginCommandValidation(t *testing.T) {
 		{name: "missing subcommand", args: []string{"plugin"}},
 		{name: "unknown subcommand", args: []string{"plugin", "bogus"}},
 		{name: "install missing tool", args: []string{"plugin", "install"}},
-		{name: "install unknown tool", args: []string{"plugin", "install", "vscode"}, wantErr: `zarah plugin: unknown tool "vscode" (expected antigravity, claude, gemini, codex, cursor, or all)`},
+		{name: "install unknown tool", args: []string{"plugin", "install", "vscode"}, wantErr: `zarah plugin: unknown tool "vscode" (expected antigravity, claude, gemini, codex, cursor, commandcode, or all)`},
 		{name: "install invalid scope", args: []string{"plugin", "install", "antigravity", "--scope", "global"}, wantErr: `zarah plugin: invalid scope "global" (expected user or workspace)`},
 		{name: "list invalid scope", args: []string{"plugin", "list", "--scope", "global"}, wantErr: `zarah plugin: invalid scope "global" (expected user or workspace)`},
 		{name: "uninstall unknown tool", args: []string{"plugin", "uninstall", "vscode"}, wantErr: `zarah plugin: unknown tool "vscode"`},

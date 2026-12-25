@@ -11,7 +11,7 @@ Persistent file-first Markdown memory system for coding agents with zero-LLM det
 - Seed existing repositories automatically with `zarah bootstrap` without modifying repo files
 - Hand off active task context across agents using consume-once `handoff.md` snapshots
 - Search historical logs and active state locally via pure-Go SQLite FTS5 BM25 ranking
-- Install non-destructive plugins for Antigravity, Claude Code, Gemini CLI, Codex CLI, and Cursor
+- Install non-destructive plugins for Antigravity, Claude Code, Gemini CLI, Codex CLI, Cursor, and Command Code
 - Sync offline UUIDv7 event spools over localhost or any VPN using Bearer-authenticated HTTP/REST
 - Inspect projects, logs, handoffs, and search results in an optional read-only embedded Web console
 

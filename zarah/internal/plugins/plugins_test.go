@@ -406,8 +406,8 @@ func TestDryRunMakesNoFilesystemChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry-run InstallAll failed: %v", err)
 	}
-	if len(reports) != 5 {
-		t.Fatalf("expected 5 planned reports, got %d", len(reports))
+	if len(reports) != 6 {
+		t.Fatalf("expected 6 planned reports, got %d", len(reports))
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil {
@@ -458,6 +458,10 @@ func TestExportClaudeAndAntigravityBundles(t *testing.T) {
 		{
 			tool:  ToolCursor,
 			files: []string{"mcp.json", "hooks.json", filepath.Join("rules", "zarah-memory.mdc")},
+		},
+		{
+			tool:  ToolCommandCode,
+			files: []string{"plugin.json", "mcp.json", filepath.Join("skills", "zarah-memory", "SKILL.md")},
 		},
 	}
 
@@ -517,7 +521,7 @@ func TestInstallAllRespectsDetectionAndForceAll(t *testing.T) {
 		}
 	}
 
-	// forceAll=true installs all 5 tools regardless of detection.
+	// forceAll=true installs all 6 tools regardless of detection.
 	allReports, err := InstallAll(InstallOptions{
 		Scope:      ScopeUser,
 		HomeDir:    home,
@@ -525,7 +529,7 @@ func TestInstallAllRespectsDetectionAndForceAll(t *testing.T) {
 		BinPath:    "/usr/local/bin/zarah",
 		Version:    "0.5.0",
 	}, true)
-	if err != nil || len(allReports) != 5 {
+	if err != nil || len(allReports) != 6 {
 		t.Fatalf("InstallAll(forceAll=true): len=%d err=%v", len(allReports), err)
 	}
 
@@ -539,8 +543,8 @@ func TestInstallAllRespectsDetectionAndForceAll(t *testing.T) {
 		}
 	}
 
-	// UninstallAll clears all 5 tools.
-	if unReports, err := UninstallAll(InstallOptions{Scope: ScopeUser, HomeDir: home, ProjectDir: proj}); err != nil || len(unReports) != 5 {
+	// UninstallAll clears all 6 tools.
+	if unReports, err := UninstallAll(InstallOptions{Scope: ScopeUser, HomeDir: home, ProjectDir: proj}); err != nil || len(unReports) != 6 {
 		t.Fatalf("UninstallAll: len=%d err=%v", len(unReports), err)
 	}
 	statuses, err = Status(ScopeUser, home, proj)
@@ -565,6 +569,7 @@ func TestMergePreservesFileMode0600(t *testing.T) {
 		{ToolClaude, ".claude.json", `{"other":true}` + "\n"},
 		{ToolCodex, filepath.Join(".codex", "config.toml"), "model = \"o3\"\n"},
 		{ToolCursor, filepath.Join(".cursor", "mcp.json"), `{"mcpServers":{}}` + "\n"},
+		{ToolCommandCode, filepath.Join(".commandcode", "settings.json"), `{"theme":"dark"}` + "\n"},
 	}
 
 	for _, tc := range cases {
@@ -623,6 +628,7 @@ func TestHookCommandQuotesBinPathWithSpaces(t *testing.T) {
 			return filepath.Join(home, ".gemini", "extensions", "zarah", "hooks", "hooks.json")
 		}},
 		{ToolCursor, func(home string) string { return filepath.Join(home, ".cursor", "hooks.json") }},
+		{ToolCommandCode, func(home string) string { return filepath.Join(home, ".commandcode", "settings.json") }},
 	}
 
 	for _, tc := range cases {
@@ -668,5 +674,157 @@ func TestHookCommandQuotesBinPathWithSpaces(t *testing.T) {
 				t.Fatalf("Uninstall(%s) left quoted hook behind:\n%s", tc.tool, string(after))
 			}
 		})
+	}
+}
+
+func TestCommandCodeInstallMergeExportAndUninstall(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	bin := "/usr/local/bin/zarah"
+
+	// Pre-populate ~/.commandcode/config.json (must never be modified) and settings.json (must merge cleanly).
+	ccDir := filepath.Join(home, ".commandcode")
+	if err := os.MkdirAll(ccDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(ccDir, "config.json")
+	cfgSentinel := []byte("{\"model\":\"taste-1\"}\n")
+	if err := os.WriteFile(cfgPath, cfgSentinel, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(ccDir, "settings.json")
+	initialSettings := []byte(`{"disabledSkills":["other"],"hooks":{"PreToolUse":[{"matcher":"shell","hooks":[{"type":"command","command":"echo check"}]}]}}` + "\n")
+	if err := os.WriteFile(settingsPath, initialSettings, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := InstallOptions{
+		Tool:       ToolCommandCode,
+		Scope:      ScopeUser,
+		HomeDir:    home,
+		ProjectDir: proj,
+		BinPath:    bin,
+		Version:    "dev",
+	}
+
+	if _, err := Install(opts); err != nil {
+		t.Fatalf("Install(commandcode user): %v", err)
+	}
+
+	pluginRoot := filepath.Join(ccDir, "plugins", "zarah")
+	manifestRaw, err := os.ReadFile(filepath.Join(pluginRoot, "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	allowedKeys := map[string]bool{
+		"$schema": true, "name": true, "version": true, "description": true,
+	}
+	if len(manifest) != len(allowedKeys) {
+		t.Fatalf("unexpected plugin.json keys: %v", manifest)
+	}
+	for k := range manifest {
+		if !allowedKeys[k] {
+			t.Fatalf("unknown plugin.json key %q", k)
+		}
+	}
+	if manifest["$schema"] != agentPluginsSchemaURL || manifest["version"] != "0.1.0-dev" {
+		t.Fatalf("unexpected manifest metadata: %v", manifest)
+	}
+	if got := commandCodePluginVersion("0df42cb-dirty"); got != "0.1.0-0df42cb-dirty" {
+		t.Fatalf("commandCodePluginVersion(0df42cb-dirty) = %q, want 0.1.0-0df42cb-dirty", got)
+	}
+	if got := commandCodePluginVersion("v1.2.3"); got != "1.2.3" {
+		t.Fatalf("commandCodePluginVersion(v1.2.3) = %q, want 1.2.3", got)
+	}
+
+	mcpRaw, err := os.ReadFile(filepath.Join(pluginRoot, "mcp.json"))
+	if err != nil || !strings.Contains(string(mcpRaw), `"mcpServers"`) || !strings.Contains(string(mcpRaw), `"zarah"`) {
+		t.Fatalf("unexpected mcp.json: err=%v body=%s", err, string(mcpRaw))
+	}
+	if !pathExists(filepath.Join(pluginRoot, "skills", "zarah-memory", "SKILL.md")) {
+		t.Fatalf("missing skills/zarah-memory/SKILL.md")
+	}
+
+	// Backup created once; sibling hook and disabledSkills preserved; config.json untouched.
+	if !pathExists(settingsPath + ".zarah.bak") {
+		t.Fatalf("expected settings.json.zarah.bak")
+	}
+	mergedSettings, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"disabledSkills"`, `"PreToolUse"`, `"SessionStart"`, `"Stop"`, "--format claude", `"timeout": 5`} {
+		if !strings.Contains(string(mergedSettings), want) {
+			t.Fatalf("settings.json missing %q:\n%s", want, string(mergedSettings))
+		}
+	}
+	afterCfg, err := os.ReadFile(cfgPath)
+	if err != nil || !bytes.Equal(afterCfg, cfgSentinel) {
+		t.Fatalf("config.json was modified: %q err=%v", string(afterCfg), err)
+	}
+
+	// Second install is idempotent.
+	rep2, err := Install(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range rep2.Changes {
+		if ch.Action != "unchanged" {
+			t.Fatalf("expected unchanged on reinstall, got %+v", ch)
+		}
+	}
+
+	// Dry-run uninstall leaves files intact.
+	dryUn := opts
+	dryUn.DryRun = true
+	if _, err := Uninstall(dryUn); err != nil {
+		t.Fatal(err)
+	}
+	if !pathExists(pluginRoot) {
+		t.Fatalf("dry-run uninstall removed plugin root")
+	}
+
+	// Real uninstall removes isolated bundle and zarah hooks while keeping sibling settings.
+	if _, err := Uninstall(opts); err != nil {
+		t.Fatal(err)
+	}
+	if pathExists(pluginRoot) {
+		t.Fatalf("expected plugin root removed after uninstall")
+	}
+	afterSettings, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(afterSettings), "zarah hook") {
+		t.Fatalf("uninstall left zarah hook in settings.json:\n%s", string(afterSettings))
+	}
+	if !strings.Contains(string(afterSettings), `"disabledSkills"`) || !strings.Contains(string(afterSettings), `"PreToolUse"`) {
+		t.Fatalf("uninstall dropped sibling settings:\n%s", string(afterSettings))
+	}
+
+	// Workspace scope install + uninstall.
+	wsOpts := opts
+	wsOpts.Scope = ScopeWorkspace
+	if _, err := Install(wsOpts); err != nil {
+		t.Fatalf("Install(commandcode workspace): %v", err)
+	}
+	for _, p := range []string{
+		filepath.Join(proj, ".mcp.json"),
+		filepath.Join(proj, ".commandcode", "settings.json"),
+		filepath.Join(proj, ".commandcode", "skills", "zarah-memory", "SKILL.md"),
+	} {
+		if !pathExists(p) {
+			t.Fatalf("missing workspace file %s", p)
+		}
+	}
+	if _, err := Uninstall(wsOpts); err != nil {
+		t.Fatalf("Uninstall(commandcode workspace): %v", err)
+	}
+	if ok, _ := commandCodeInstalledPaths(ScopeWorkspace, home, proj); ok {
+		t.Fatalf("expected workspace commandcode uninstalled")
 	}
 }

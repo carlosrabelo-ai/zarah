@@ -11,7 +11,7 @@ Sistema persistente de memória em Markdown (file-first) para agentes de program
 - Inicializar repositórios existentes automaticamente com `zarah bootstrap` sem modificar arquivos do repo
 - Transferir contexto ativo entre agentes usando snapshots `handoff.md` de consumo único
 - Pesquisar logs históricos e estado ativo localmente via ranking BM25 em SQLite FTS5 pure-Go
-- Instalar plugins não destrutivos para Antigravity, Claude Code, Gemini CLI, Codex CLI e Cursor
+- Instalar plugins não destrutivos para Antigravity, Claude Code, Gemini CLI, Codex CLI, Cursor e Command Code
 - Sincronizar filas offline UUIDv7 em localhost ou qualquer VPN via HTTP/REST autenticado por Bearer
 - Inspecionar projetos, logs, handoffs e buscas em um console Web somente leitura opcional e embutido
 

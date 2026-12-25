@@ -17,6 +17,7 @@ const (
 	ToolGemini      Tool = "gemini"
 	ToolCodex       Tool = "codex"
 	ToolCursor      Tool = "cursor"
+	ToolCommandCode Tool = "commandcode"
 )
 
 // Scope identifies whether a plugin is installed per user or per workspace.
@@ -69,6 +70,7 @@ func AllTools() []Tool {
 		ToolGemini,
 		ToolCodex,
 		ToolCursor,
+		ToolCommandCode,
 	}
 }
 
@@ -85,8 +87,10 @@ func ParseTool(raw string) (Tool, error) {
 		return ToolCodex, nil
 	case ToolCursor:
 		return ToolCursor, nil
+	case ToolCommandCode, "command-code":
+		return ToolCommandCode, nil
 	default:
-		return "", fmt.Errorf("unknown tool %q (expected antigravity, claude, gemini, codex, cursor, or all)", raw)
+		return "", fmt.Errorf("unknown tool %q (expected antigravity, claude, gemini, codex, cursor, commandcode, or all)", raw)
 	}
 }
 
@@ -154,6 +158,8 @@ func DetectInstalled(tool Tool, homeDir string) bool {
 		return pathExists(filepath.Join(homeDir, ".codex")) || anyInPath("codex")
 	case ToolCursor:
 		return pathExists(filepath.Join(homeDir, ".cursor")) || anyInPath("cursor")
+	case ToolCommandCode:
+		return pathExists(filepath.Join(homeDir, ".commandcode")) || anyInPath("commandcode")
 	default:
 		return false
 	}

@@ -38,6 +38,8 @@ func installedPathsFor(tool Tool, scope Scope, homeDir, projectDir string) (bool
 		return codexInstalledPaths(scope, homeDir, projectDir)
 	case ToolCursor:
 		return cursorInstalledPaths(scope, homeDir, projectDir)
+	case ToolCommandCode:
+		return commandCodeInstalledPaths(scope, homeDir, projectDir)
 	default:
 		return false, nil
 	}
@@ -106,12 +108,14 @@ func Install(opts InstallOptions) (InstallReport, error) {
 		return installCodex(opts)
 	case ToolCursor:
 		return installCursor(opts)
+	case ToolCommandCode:
+		return installCommandCode(opts)
 	default:
 		return InstallReport{}, fmt.Errorf("unsupported tool %q", tool)
 	}
 }
 
-// InstallAll installs for every detected tool, or all 5 tools when forceAll is true.
+// InstallAll installs for every detected tool, or all 6 tools when forceAll is true.
 func InstallAll(opts InstallOptions, forceAll bool) ([]InstallReport, error) {
 	base, err := prepareInstallOptions(opts)
 	if err != nil {
@@ -159,6 +163,8 @@ func Uninstall(opts InstallOptions) (InstallReport, error) {
 		return uninstallCodex(opts)
 	case ToolCursor:
 		return uninstallCursor(opts)
+	case ToolCommandCode:
+		return uninstallCommandCode(opts)
 	default:
 		return InstallReport{}, fmt.Errorf("unsupported tool %q", tool)
 	}
@@ -219,6 +225,8 @@ func Export(tool Tool, outDir, binPath, version string) (InstallReport, error) {
 		changes, err = exportCodex(outDir, resolvedBin, false)
 	case ToolCursor:
 		changes, err = exportCursor(outDir, resolvedBin, false)
+	case ToolCommandCode:
+		changes, err = writeCommandCodePluginBundle(outDir, resolvedBin, version, false)
 	default:
 		return InstallReport{}, fmt.Errorf("unsupported tool %q", parsedTool)
 	}

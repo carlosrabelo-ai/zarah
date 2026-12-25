@@ -35,6 +35,7 @@ const (
 	ToolGemini      Tool = "gemini"
 	ToolCodex       Tool = "codex"
 	ToolCursor      Tool = "cursor"
+	ToolCommandCode Tool = "commandcode"
 )
 
 type Scope string
@@ -98,6 +99,7 @@ func Export(tool Tool, outDir, binPath, version string) (InstallReport, error)
 | `gemini` | `<home>/.gemini` exists OR `gemini` in `PATH` |
 | `codex` | `<home>/.codex` exists OR `codex` in `PATH` |
 | `cursor` | `<home>/.cursor` exists OR `cursor` in `PATH` |
+| `commandcode` | `<home>/.commandcode` exists OR `commandcode` in `PATH` |
 
 #### Managed marker helpers
 
@@ -202,6 +204,12 @@ All hook commands set timeout `5` seconds and invoke `<bin> hook session-start` 
 - Merges `hooks.sessionStart` (`<bin> hook session-start --format text`, timeout `5`) and `hooks.stop` (`<bin> hook session-end --format text`, timeout `5`) into `hooks.json` (preserving `"version": 1` and existing hook arrays).
 - Writes `rules/zarah-memory.mdc` with Cursor MDC frontmatter (`description`, `alwaysApply: true`) covering the 3 core MCP tools and `_global`.
 
+#### 6. Command Code (`commandcode`, alias `command-code`)
+
+- User scope: writes an isolated Agent Plugins 1.0.0 bundle under `<home>/.commandcode/plugins/zarah/` (`plugin.json` with closed schema `$schema`, `name`, `version`, `description`; `mcp.json`; `skills/zarah-memory/SKILL.md`) and merges `hooks.SessionStart` / `hooks.Stop` (`--format claude`, timeout `5`) into `<home>/.commandcode/settings.json` (with `.zarah.bak` backup and mode preservation).
+- Workspace scope: merges `mcpServers.zarah` into `<project>/.mcp.json`, merges `hooks.SessionStart` / `hooks.Stop` into `<project>/.commandcode/settings.json`, and writes `<project>/.commandcode/skills/zarah-memory/SKILL.md`.
+- `Export`: writes the standalone Agent Plugins 1.0.0 bundle (`plugin.json`, `mcp.json`, `skills/zarah-memory/SKILL.md`) compatible with `cmd plugins add <dir>` and `cmd --plugin-dir <dir>`.
+
 ### CLI commands (`zarah plugin`)
 
 ```text
@@ -211,10 +219,10 @@ zarah plugin uninstall <tool|all> [--scope <user|workspace>] [--project <dir>] [
 zarah plugin export --tool <tool> --out <dir> [--bin <path>] [--json]
 ```
 
-- `install all`: installs for every detected tool (`DetectInstalled == true`); with `--force-all`, installs for all 5 tools regardless of detection.
+- `install all`: installs for every detected tool (`DetectInstalled == true`); with `--force-all`, installs for all 6 tools regardless of detection.
 - `--dry-run` (supported on `install` and `uninstall`): computes and prints planned `FileChange` actions without modifying disk.
 - `export --json`: prints JSON encoding of `InstallReport` for the exported bundle.
-- Invalid `<tool>` name prints `zarah plugin: unknown tool "<val>" (expected antigravity, claude, gemini, codex, cursor, or all)\n` to `stderr` and exits `2`.
+- Invalid `<tool>` name prints `zarah plugin: unknown tool "<val>" (expected antigravity, claude, gemini, codex, cursor, commandcode, or all)\n` to `stderr` and exits `2`.
 - Invalid `--scope` prints `zarah plugin: invalid scope "<val>" (expected user or workspace)\n` to `stderr` and exits `2`.
 - Exit codes: `0` success, `1` I/O/JSON parse error, `2` CLI usage/validation error.
 

@@ -16,6 +16,7 @@ zarah plugin install claude
 zarah plugin install gemini
 zarah plugin install codex
 zarah plugin install cursor
+zarah plugin install commandcode
 zarah plugin install all
 
 # Visualizar mudanças sem gravar no disco
@@ -24,6 +25,7 @@ zarah plugin install claude --dry-run
 # Exportar pacote standalone compartilhável
 zarah plugin export --tool antigravity --out ./zarah-antigravity-plugin
 zarah plugin export --tool claude --out ./zarah-claude-plugin
+zarah plugin export --tool commandcode --out ./zarah-commandcode-plugin
 
 # Remover apenas entradas gerenciadas pelo zarah
 zarah plugin uninstall cursor
@@ -190,6 +192,21 @@ Mescle `mcpServers.zarah` em `~/.cursor/mcp.json` (ou `<project>/.cursor/mcp.jso
   }
 }
 ```
+
+### Command Code
+
+No escopo de usuário é instalado um bundle Agent Plugins 1.0.0 em `~/.commandcode/plugins/zarah/` (`plugin.json`, `mcp.json` e `skills/zarah-memory/SKILL.md`), ou instale um bundle exportado via `cmd plugins add ./zarah-commandcode-plugin`:
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "zarah",
+  "version": "0.1.0-dev",
+  "description": "Persistent file-first Markdown memory with zero-LLM compaction, FTS5 search, and cross-project _global profiles."
+}
+```
+
+Mescle os hooks em `~/.commandcode/settings.json` (ou `<project>/.commandcode/settings.json`) usando `SessionStart` e `Stop` com `"timeout": 5` e `--format claude`. No escopo de workspace, `mcpServers.zarah` é mesclado em `<project>/.mcp.json` e a skill é gravada em `<project>/.commandcode/skills/zarah-memory/SKILL.md`.
 
 ## Ferramentas MCP
 

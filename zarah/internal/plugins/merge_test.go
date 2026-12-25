@@ -10,14 +10,17 @@ import (
 )
 
 func TestParseToolScopeAndDetect(t *testing.T) {
-	if len(AllTools()) != 5 {
-		t.Fatalf("expected 5 tools, got %d", len(AllTools()))
+	if len(AllTools()) != 6 {
+		t.Fatalf("expected 6 tools, got %d", len(AllTools()))
 	}
 	for _, tool := range AllTools() {
 		got, err := ParseTool(strings.ToUpper(string(tool)))
 		if err != nil || got != tool {
 			t.Fatalf("ParseTool(%s) = %q err=%v", tool, got, err)
 		}
+	}
+	if got, err := ParseTool("command-code"); err != nil || got != ToolCommandCode {
+		t.Fatalf("ParseTool(command-code) = %q err=%v", got, err)
 	}
 	if _, err := ParseTool("vscode"); err == nil {
 		t.Fatalf("expected error for unknown tool")
@@ -58,6 +61,9 @@ func TestParseToolScopeAndDetect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(home, ".cursor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".commandcode"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range AllTools() {

@@ -114,7 +114,7 @@ func resolveTargetArg(leading string, fs *flag.FlagSet) (string, error) {
 		return leading, nil
 	}
 	if fs.NArg() == 0 {
-		return "", fmt.Errorf("missing tool argument (expected antigravity, claude, gemini, codex, cursor, or all)")
+		return "", fmt.Errorf("missing tool argument (expected antigravity, claude, gemini, codex, cursor, commandcode, or all)")
 	}
 	if fs.NArg() > 1 {
 		return "", fmt.Errorf("unexpected argument %q", fs.Arg(1))
@@ -132,7 +132,7 @@ func runPluginInstall(args []string, stdout, stderr io.Writer, version string) i
 	fs.StringVar(&scopeRaw, "scope", "user", "target scope (user|workspace)")
 	fs.StringVar(&projectDir, "project", "", "project directory (for workspace scope)")
 	fs.StringVar(&binPath, "bin", "", "explicit path to zarah binary")
-	fs.BoolVar(&forceAll, "force-all", false, "install for all 5 tools regardless of detection")
+	fs.BoolVar(&forceAll, "force-all", false, "install for all 6 tools regardless of detection")
 	fs.BoolVar(&dryRun, "dry-run", false, "show planned changes without modifying disk")
 	fs.BoolVar(&asJSON, "json", false, "output report as JSON")
 
@@ -272,7 +272,7 @@ func runPluginExport(args []string, stdout, stderr io.Writer, version string) in
 
 	fs := flag.NewFlagSet("plugin export", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&toolRaw, "tool", "", "target tool (antigravity|claude|gemini|codex|cursor)")
+	fs.StringVar(&toolRaw, "tool", "", "target tool (antigravity|claude|gemini|codex|cursor|commandcode)")
 	fs.StringVar(&outDir, "out", "", "output directory")
 	fs.StringVar(&binPath, "bin", "", "explicit path to zarah binary")
 	fs.BoolVar(&asJSON, "json", false, "output report as JSON")
