@@ -1,6 +1,7 @@
 package projectid
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -100,6 +101,10 @@ func collapseSlashes(p string) string {
 // NormalizeRemoteURL converts supported Git remote URLs (SCP SSH, ssh://, https://, http://, git://)
 // into a canonical "<host>/<path>" string and a sanitized repository slug.
 func NormalizeRemoteURL(raw string) (string, string, error) {
+	return normalizeRemoteURL(raw, nil)
+}
+
+func normalizeRemoteURL(raw string, resolver SSHHostResolver) (string, string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", "", fmt.Errorf("empty remote url")
@@ -135,6 +140,17 @@ func NormalizeRemoteURL(raw string) (string, string, error) {
 		return "", "", fmt.Errorf("unsupported local remote url: %s", trimmed)
 	}
 	port := u.Port()
+	if resolver != nil && (converted || scheme == "ssh") {
+		if resolvedHost, resolvedPort, ok := resolver(context.Background(), host); ok {
+			if rh := strings.ToLower(strings.TrimSpace(resolvedHost)); rh != "" {
+				host = rh
+			}
+			rp := strings.TrimSpace(resolvedPort)
+			if port == "" && rp != "" && rp != defPort {
+				port = rp
+			}
+		}
+	}
 	hostPart := host
 	if port != "" && port != defPort {
 		hostPart = net.JoinHostPort(host, port)
