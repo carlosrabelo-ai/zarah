@@ -388,6 +388,10 @@ type searchArgs struct {
 	RepoID      string   `json:"repo_id"`
 	AllProjects bool     `json:"all_projects"`
 	Types       []string `json:"types"`
+	Tags        []string `json:"tags"`
+	Since       string   `json:"since"`
+	Until       string   `json:"until"`
+	Raw         bool     `json:"raw"`
 	Limit       *int     `json:"limit"`
 }
 
@@ -450,9 +454,17 @@ func (r *toolRegistry) handleSearch(ctx context.Context, rawArgs json.RawMessage
 		Query:  query,
 		RepoID: repoID,
 		Types:  evTypes,
+		Tags:   args.Tags,
+		Since:  args.Since,
+		Until:  args.Until,
+		Raw:    args.Raw,
 		Limit:  limit,
 	})
 	if err != nil {
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return err.Error(), true, nil
+		}
 		return nil, false, err
 	}
 	return searchOutput{

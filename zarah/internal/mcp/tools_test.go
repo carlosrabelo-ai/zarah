@@ -360,3 +360,110 @@ func TestMCPMemoryForgetAndExpiresAt(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPSearchTagSinceUntilRaw(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	repoID := "demo-000000000001"
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+
+	ev1, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Older sqlite architecture choice",
+		Tags:      []string{"sqlite", "arch"},
+		MachineID: "dev-box",
+		Now:       time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("seed ev1: %v", err)
+	}
+	ev2, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Newer sqlite wal decision",
+		Tags:      []string{"sqlite"},
+		MachineID: "dev-box",
+		Now:       time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("seed ev2: %v", err)
+	}
+
+	reg := newToolRegistry(Options{DataDir: dataDir, Store: store})
+	callSearch := func(args map[string]any) (searchOutput, ToolCallResult, *RPCError) {
+		t.Helper()
+		rawArgs, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params, err := json.Marshal(ToolCallParams{Name: "memory_search", Arguments: rawArgs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, rpcErr := reg.call(ctx, params)
+		var out searchOutput
+		if rpcErr == nil && !res.IsError {
+			if err := json.Unmarshal([]byte(res.Content[0].Text), &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out, res, rpcErr
+	}
+
+	// tags AND filter.
+	byTags, res, rpcErr := callSearch(map[string]any{"repo_id": repoID, "query": "sqlite", "tags": []string{"sqlite", "arch"}})
+	if rpcErr != nil || res.IsError || byTags.Total != 1 || byTags.Hits[0].EventID != ev1.Event.ID.String() {
+		t.Fatalf("unexpected tags search: out=%+v res=%+v rpcErr=%+v", byTags, res, rpcErr)
+	}
+
+	// since / until bounds.
+	bySince, res, rpcErr := callSearch(map[string]any{"repo_id": repoID, "query": "sqlite", "since": "2026-02-01"})
+	if rpcErr != nil || res.IsError || bySince.Total != 1 || bySince.Hits[0].EventID != ev2.Event.ID.String() {
+		t.Fatalf("unexpected since search: out=%+v res=%+v rpcErr=%+v", bySince, res, rpcErr)
+	}
+	byUntil, res, rpcErr := callSearch(map[string]any{"repo_id": repoID, "query": "sqlite", "until": "2026-02-01"})
+	if rpcErr != nil || res.IsError || byUntil.Total != 1 || byUntil.Hits[0].EventID != ev1.Event.ID.String() {
+		t.Fatalf("unexpected until search: out=%+v res=%+v rpcErr=%+v", byUntil, res, rpcErr)
+	}
+
+	// raw true vs false.
+	rawOut, res, rpcErr := callSearch(map[string]any{"repo_id": repoID, "query": "sqlite", "raw": true})
+	if rpcErr != nil || res.IsError || rawOut.Total != 2 {
+		t.Fatalf("unexpected raw search: out=%+v res=%+v rpcErr=%+v", rawOut, res, rpcErr)
+	}
+	decayedOut, res, rpcErr := callSearch(map[string]any{"repo_id": repoID, "query": "sqlite", "raw": false})
+	if rpcErr != nil || res.IsError || decayedOut.Total != 2 {
+		t.Fatalf("unexpected decayed search: out=%+v res=%+v rpcErr=%+v", decayedOut, res, rpcErr)
+	}
+	rawScores := map[string]float64{}
+	for _, h := range rawOut.Hits {
+		rawScores[h.EventID] = h.Score
+	}
+	decayedScores := map[string]float64{}
+	for _, h := range decayedOut.Hits {
+		decayedScores[h.EventID] = h.Score
+	}
+	if rawScores[ev1.Event.ID.String()] == decayedScores[ev1.Event.ID.String()] {
+		t.Fatalf("expected raw and decayed scores to differ for ev1 (%v vs %v)",
+			rawScores[ev1.Event.ID.String()], decayedScores[ev1.Event.ID.String()])
+	}
+
+	// Invalid filters return isError=true without RPC error.
+	invalid := []struct {
+		name string
+		args map[string]any
+	}{
+		{name: "invalid tag", args: map[string]any{"repo_id": repoID, "query": "sqlite", "tags": []string{"-bad"}}},
+		{name: "invalid since", args: map[string]any{"repo_id": repoID, "query": "sqlite", "since": "not-a-date"}},
+		{name: "since after until", args: map[string]any{"repo_id": repoID, "query": "sqlite", "since": "2026-06-01", "until": "2026-01-01"}},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			_, r, e := callSearch(tc.args)
+			if e != nil || !r.IsError {
+				t.Fatalf("expected isError=true for %s, got res=%+v rpcErr=%+v", tc.name, r, e)
+			}
+		})
+	}
+}

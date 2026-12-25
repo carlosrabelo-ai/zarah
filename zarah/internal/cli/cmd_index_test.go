@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
@@ -234,5 +235,104 @@ func TestSearchValidationErrors(t *testing.T) {
 				t.Fatalf("code=%d, want 2 (out=%q err=%q)", rc, out.String(), errBuf.String())
 			}
 		})
+	}
+}
+
+func TestSearchFlagsTagSinceUntilRaw(t *testing.T) {
+	dataDir := t.TempDir()
+	repoID := "demo-000000000001"
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0)
+
+	ev1, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Older sqlite architecture decision",
+		Tags:      []string{"sqlite", "arch"},
+		MachineID: "dev-box",
+		Now:       time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("seed ev1: %v", err)
+	}
+	ev2, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Newer sqlite wal tuning note",
+		Tags:      []string{"sqlite"},
+		MachineID: "dev-box",
+		Now:       time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("seed ev2: %v", err)
+	}
+
+	runJSON := func(args ...string) []index.SearchHit {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		full := append([]string{"--data-dir", dataDir}, args...)
+		if rc := Run(full, strings.NewReader(""), &out, &errBuf, "dev"); rc != 0 {
+			t.Fatalf("search %v failed: code=%d err=%q", args, rc, errBuf.String())
+		}
+		var hits []index.SearchHit
+		if err := json.Unmarshal(out.Bytes(), &hits); err != nil {
+			t.Fatalf("unmarshal search json: %v\n%s", err, out.String())
+		}
+		return hits
+	}
+
+	// AND semantics for repeatable --tag.
+	byTags := runJSON("search", "--repo-id", repoID, "--tag", "sqlite", "--tag", "arch", "--json", "sqlite")
+	if len(byTags) != 1 || byTags[0].EventID != ev1.Event.ID.String() {
+		t.Fatalf("expected only ev1 for --tag sqlite --tag arch, got %+v", byTags)
+	}
+
+	// --since and --until date bounds.
+	bySince := runJSON("search", "--repo-id", repoID, "--since", "2026-02-01", "--json", "sqlite")
+	if len(bySince) != 1 || bySince[0].EventID != ev2.Event.ID.String() {
+		t.Fatalf("expected only ev2 for --since 2026-02-01, got %+v", bySince)
+	}
+	byUntil := runJSON("search", "--repo-id", repoID, "--until", "2026-02-01", "--json", "sqlite")
+	if len(byUntil) != 1 || byUntil[0].EventID != ev1.Event.ID.String() {
+		t.Fatalf("expected only ev1 for --until 2026-02-01, got %+v", byUntil)
+	}
+
+	// Query before flags (matching checkpoint invocation).
+	leadingHits := runJSON("search", "sqlite", "--repo-id", repoID, "--tag", "sqlite", "--since", "2026-02-01", "--json")
+	if len(leadingHits) != 1 || leadingHits[0].EventID != ev2.Event.ID.String() {
+		t.Fatalf("expected only ev2 with leading query, got %+v", leadingHits)
+	}
+
+	// --raw disables decay/boost and returns both hits.
+	rawHits := runJSON("search", "--repo-id", repoID, "--raw", "--json", "sqlite")
+	decayedHits := runJSON("search", "--repo-id", repoID, "--json", "sqlite")
+	if len(rawHits) != 2 || len(decayedHits) != 2 {
+		t.Fatalf("expected 2 hits for raw/decayed, got raw=%d decayed=%d", len(rawHits), len(decayedHits))
+	}
+
+	rawScores := map[string]float64{}
+	for _, h := range rawHits {
+		rawScores[h.EventID] = h.Score
+	}
+	decayedScores := map[string]float64{}
+	for _, h := range decayedHits {
+		decayedScores[h.EventID] = h.Score
+	}
+	if rawScores[ev1.Event.ID.String()] == decayedScores[ev1.Event.ID.String()] {
+		t.Fatalf("expected raw score to differ from decayed score for ev1 (%v vs %v)",
+			rawScores[ev1.Event.ID.String()], decayedScores[ev1.Event.ID.String()])
+	}
+
+	// Validation errors exit 2.
+	invalid := [][]string{
+		{"--data-dir", dataDir, "search", "--repo-id", repoID, "--tag", "-bad", "sqlite"},
+		{"--data-dir", dataDir, "search", "--repo-id", repoID, "--since", "not-a-date", "sqlite"},
+		{"--data-dir", dataDir, "search", "--repo-id", repoID, "--until", "2026-99-99", "sqlite"},
+		{"--data-dir", dataDir, "search", "--repo-id", repoID, "--since", "2026-06-01", "--until", "2026-01-01", "sqlite"},
+	}
+	for _, args := range invalid {
+		var out, errBuf bytes.Buffer
+		if rc := Run(args, strings.NewReader(""), &out, &errBuf, "dev"); rc != 2 {
+			t.Fatalf("args %v: code=%d, want 2 (err=%q)", args, rc, errBuf.String())
+		}
 	}
 }

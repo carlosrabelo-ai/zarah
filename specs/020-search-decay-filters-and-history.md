@@ -122,7 +122,7 @@ func (s *Store) EventHistory(repoID, eventID string) (HistoryChain, error)
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
 - [x] 020.1 Implement recency decay and tag/time filters in `zarah/internal/index/search.go` — extend `SearchRequest`, apply deterministic decay and active-state boost unless `Raw`, and add `TestSearchRecencyDecayAndRawMode` and `TestSearchTagAndTimeRangeFilters` in `query_test.go`; verify tests pass.
-- [ ] 020.2 Wire `--tag`, `--since`, `--until`, and `--raw` into CLI and MCP search — update `zarah/internal/cli/cmd_index.go` and `zarah/internal/mcp/tools*.go` plus tests; verify tests pass.
+- [x] 020.2 Wire `--tag`, `--since`, `--until`, and `--raw` into CLI and MCP search — update `zarah/internal/cli/cmd_index.go` and `zarah/internal/mcp/tools*.go` plus tests; verify tests pass.
 - [ ] 020.3 Add `tag`, `since`, and `until` filters to `/zarah/search` — update `zarah/internal/web/web.go` and `templates/search.html` plus `TestSearchWebTagAndTimeFilters` in `web_test.go`; verify tests pass.
 - [ ] 020.4 Implement `Store.EventHistory` and `zarah history` — add `zarah/internal/memory/history.go`, `history_test.go`, CLI command in `zarah/internal/cli/`, and `TestHistoryCommandCLI`; verify tests pass.
 - [ ] 020.5 Add Web history timeline view — add `GET /zarah/projects/{repoID}/history/{eventID}` and `templates/history.html` with links from `templates/log.html` plus `TestWebHistoryPageAndInvalidID400`; verify `index` coverage ≥ 80% and `make quality` exits `0`.

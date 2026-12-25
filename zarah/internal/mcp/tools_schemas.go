@@ -72,6 +72,25 @@ var schemaSearch = json.RawMessage(`{
       "type": "array",
       "items": { "type": "string", "enum": ["DECISION", "WIP", "NEXT", "DEAD_END"] }
     },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string" },
+      "description": "Optional exact lowercase tags (AND semantics)."
+    },
+    "since": {
+      "type": "string",
+      "description": "Optional inclusive lower timestamp bound (YYYY-MM-DD or RFC3339 UTC)."
+    },
+    "until": {
+      "type": "string",
+      "description": "Optional inclusive upper timestamp bound (YYYY-MM-DD or RFC3339 UTC)."
+    },
+    "raw": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, disables recency decay and active-state boost."
+    },
     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
   }
 }`)

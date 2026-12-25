@@ -84,9 +84,10 @@ func shortEventID(id string) string {
 }
 
 func runSearch(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
-	var projectDir, repoIDFlag string
-	var globalFlag, allFlag, asJSON bool
-	var typeFlags stringSliceFlag
+	leading, rest := splitLeadingTarget(args)
+	var projectDir, repoIDFlag, sinceFlag, untilFlag string
+	var globalFlag, allFlag, rawFlag, asJSON bool
+	var typeFlags, tagFlags stringSliceFlag
 	limit := index.DefaultSearchLimit
 
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
@@ -96,19 +97,28 @@ func runSearch(global GlobalOptions, args []string, stdout, stderr io.Writer) in
 	fs.BoolVar(&globalFlag, "global", false, "search global cross-project state (_global)")
 	fs.BoolVar(&allFlag, "all", false, "search across all indexed projects")
 	fs.Var(&typeFlags, "type", "filter by event type (repeatable)")
+	fs.Var(&tagFlags, "tag", "filter by exact lowercase tag (repeatable, AND semantics)")
+	fs.StringVar(&sinceFlag, "since", "", "inclusive lower timestamp bound (YYYY-MM-DD or RFC3339)")
+	fs.StringVar(&untilFlag, "until", "", "inclusive upper timestamp bound (YYYY-MM-DD or RFC3339)")
+	fs.BoolVar(&rawFlag, "raw", false, "disable recency decay and active-state boost")
 	fs.IntVar(&limit, "limit", index.DefaultSearchLimit, "maximum number of results (1-50)")
 	fs.BoolVar(&asJSON, "json", false, "output hits as JSON")
 
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah search [--project <dir>] [--repo-id <id>] [--global] [--all] [--type <TYPE> ...] [--limit <N>] [--json] <query>")
+			fmt.Fprintln(stdout, "Usage: zarah search [--project <dir>] [--repo-id <id>] [--global] [--all] [--type <TYPE> ...] [--tag <tag> ...] [--since <date|RFC3339>] [--until <date|RFC3339>] [--raw] [--limit <N>] [--json] <query>")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah search: %v\n", err)
 		return exitUsage
 	}
 
-	query := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	var queryParts []string
+	if leading != "" {
+		queryParts = append(queryParts, leading)
+	}
+	queryParts = append(queryParts, fs.Args()...)
+	query := strings.TrimSpace(strings.Join(queryParts, " "))
 	if query == "" {
 		fmt.Fprintln(stderr, "zarah search: query is required")
 		return exitUsage
@@ -167,10 +177,18 @@ func runSearch(global GlobalOptions, args []string, stdout, stderr io.Writer) in
 		Query:  query,
 		RepoID: repoID,
 		Types:  evTypes,
+		Tags:   tagFlags,
+		Since:  sinceFlag,
+		Until:  untilFlag,
+		Raw:    rawFlag,
 		Limit:  limit,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah search: %v\n", err)
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return exitUsage
+		}
 		return exitRuntime
 	}
 
