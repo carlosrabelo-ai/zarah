@@ -139,7 +139,7 @@ And to `~/.codex/AGENTS.md` (or `<project>/AGENTS.md`):
 <!-- BEGIN ZARAH MANAGED -->
 # zarah Persistent Memory
 
-Use `memory_get_state`, `memory_search`, `memory_append`, and `memory_handoff`.
+Use `memory_get_state`, `memory_search`, `memory_append`, `memory_forget`, and `memory_handoff`.
 Never store raw transcripts, prompt histories, tool outputs, or secrets.
 <!-- END ZARAH MANAGED -->
 ```
@@ -210,12 +210,39 @@ Merge hooks into `~/.commandcode/settings.json` (or `<project>/.commandcode/sett
 
 ## MCP Tools
 
-`zarah mcp` exposes four tools over newline-delimited JSON-RPC 2.0 `stdio`:
+`zarah mcp` exposes five tools over newline-delimited JSON-RPC 2.0 `stdio`:
 
 - `memory_get_state`: returns compacted `state.md` (and `_global` profile when `include_global` is true).
-- `memory_append`: records a typed event (`DECISION`, `WIP`, `NEXT`, `DEAD_END`) with deterministic deduplication and compaction. Pass `global: true` to write to `_global`.
-- `memory_search`: queries SQLite FTS5 with BM25 ranking and optional `repo_id`, `all_projects`, `types`, and `limit` filters.
+- `memory_append`: records a typed event (`DECISION`, `WIP`, `NEXT`, `DEAD_END`) with deterministic deduplication and compaction. Optional parameters: `tags` (up to 8 lowercase tags), `supersedes` (UUIDv7), `expires_at` (`YYYY-MM-DD`, `<N>d` between `1` and `3650`, or RFC3339 UTC timestamp), `project_path`, `repo_id`, and `global: true` to write to `_global`.
+- `memory_forget`: logically retracts an active event via an append-only `RETRACT` record. Requires `event_id` (UUIDv7); optional parameters: `reason` (up to 1,024 bytes), `project_path`, `repo_id`, and `global: true`.
+- `memory_search`: queries SQLite FTS5 with BM25 ranking combined with deterministic recency decay and active-state boosting by default. Optional parameters: `project_path`, `repo_id`, `all_projects`, `types`, `tags` (exact lowercase AND match), `since` and `until` (inclusive `YYYY-MM-DD` or RFC3339 UTC bounds), `raw` (`true` disables decay and returns pure BM25 order), and `limit` (`1`–`50`, default `10`).
 - `memory_handoff`: writes, reads, or clears the single-slot `handoff.md` snapshot (`action`: `"write"`, `"read"`, `"clear"`).
+
+Example tool arguments:
+
+```json
+{
+  "memory_append": {
+    "type": "DECISION",
+    "content": "Temporary compatibility shim during migration",
+    "tags": ["migration"],
+    "expires_at": "7d"
+  },
+  "memory_forget": {
+    "event_id": "0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f",
+    "reason": "Superseded by new design",
+    "global": false
+  },
+  "memory_search": {
+    "query": "sqlite",
+    "tags": ["sqlite", "arch"],
+    "since": "2026-01-01",
+    "until": "2026-12-31",
+    "raw": false,
+    "limit": 10
+  }
+}
+```
 
 ## Cross-Agent Handoff Workflow
 

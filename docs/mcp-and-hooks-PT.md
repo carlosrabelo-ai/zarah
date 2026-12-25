@@ -139,7 +139,7 @@ E em `~/.codex/AGENTS.md` (ou `<project>/AGENTS.md`):
 <!-- BEGIN ZARAH MANAGED -->
 # zarah Persistent Memory
 
-Use `memory_get_state`, `memory_search`, `memory_append`, and `memory_handoff`.
+Use `memory_get_state`, `memory_search`, `memory_append`, `memory_forget`, and `memory_handoff`.
 Never store raw transcripts, prompt histories, tool outputs, or secrets.
 <!-- END ZARAH MANAGED -->
 ```
@@ -210,12 +210,39 @@ Mescle os hooks em `~/.commandcode/settings.json` (ou `<project>/.commandcode/se
 
 ## Ferramentas MCP
 
-O `zarah mcp` expõe quatro ferramentas via JSON-RPC 2.0 delimitado por nova linha em `stdio`:
+O `zarah mcp` expõe cinco ferramentas via JSON-RPC 2.0 delimitado por nova linha em `stdio`:
 
 - `memory_get_state`: retorna o `state.md` compactado (e o perfil `_global` quando `include_global` for verdadeiro).
-- `memory_append`: grava um evento tipado (`DECISION`, `WIP`, `NEXT`, `DEAD_END`) com deduplicação e compactação determinísticas. Passe `global: true` para gravar em `_global`.
-- `memory_search`: consulta o SQLite FTS5 com ranking BM25 e filtros opcionais `repo_id`, `all_projects`, `types` e `limit`.
+- `memory_append`: grava um evento tipado (`DECISION`, `WIP`, `NEXT`, `DEAD_END`) com deduplicação e compactação determinísticas. Parâmetros opcionais: `tags` (até 8 tags em minúsculas), `supersedes` (UUIDv7), `expires_at` (`YYYY-MM-DD`, `<N>d` entre `1` e `3650`, ou timestamp RFC3339 UTC), `project_path`, `repo_id` e `global: true` para gravar em `_global`.
+- `memory_forget`: retrai logicamente um evento ativo via registro `RETRACT` *append-only*. Exige `event_id` (UUIDv7); parâmetros opcionais: `reason` (até 1.024 bytes), `project_path`, `repo_id` e `global: true`.
+- `memory_search`: consulta o SQLite FTS5 com ranking BM25 combinado a decaimento determinístico de recência e boost para itens ativos por padrão. Parâmetros opcionais: `project_path`, `repo_id`, `all_projects`, `types`, `tags` (correspondência exata AND em minúsculas), `since` e `until` (limites inclusivos `YYYY-MM-DD` ou RFC3339 UTC), `raw` (`true` desabilita o decaimento e retorna a ordenação BM25 pura) e `limit` (`1`–`50`, padrão `10`).
 - `memory_handoff`: grava, lê ou limpa o snapshot único `handoff.md` (`action`: `"write"`, `"read"`, `"clear"`).
+
+Exemplos de argumentos para as ferramentas:
+
+```json
+{
+  "memory_append": {
+    "type": "DECISION",
+    "content": "Temporary compatibility shim during migration",
+    "tags": ["migration"],
+    "expires_at": "7d"
+  },
+  "memory_forget": {
+    "event_id": "0194b8c2-7f1a-7000-8000-1a2b3c4d5e6f",
+    "reason": "Superseded by new design",
+    "global": false
+  },
+  "memory_search": {
+    "query": "sqlite",
+    "tags": ["sqlite", "arch"],
+    "since": "2026-01-01",
+    "until": "2026-12-31",
+    "raw": false,
+    "limit": 10
+  }
+}
+```
 
 ## Fluxo de Handoff Entre Agentes
 
