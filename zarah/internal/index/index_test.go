@@ -106,7 +106,7 @@ func TestDeleteAndRebuildEquivalence(t *testing.T) {
 	if !stats1.Rebuilt || stats1.EventsCount != len(seeded) || idx.NeedsRebuild() {
 		t.Fatalf("unexpected initial rebuild stats: %+v (needsRebuild=%v)", stats1, idx.NeedsRebuild())
 	}
-	hitsBefore, err := idx.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID})
+	hitsBefore, err := idx.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID, Now: now})
 	if err != nil || len(hitsBefore) != 1 {
 		t.Fatalf("search before delete failed: hits=%+v err=%v", hitsBefore, err)
 	}
@@ -134,7 +134,7 @@ func TestDeleteAndRebuildEquivalence(t *testing.T) {
 	if stats2.EventsCount != stats1.EventsCount {
 		t.Fatalf("event count mismatch: %d vs %d", stats2.EventsCount, stats1.EventsCount)
 	}
-	hitsAfter, err := idx2.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID})
+	hitsAfter, err := idx2.Search(ctx, SearchRequest{Query: "sqlite", RepoID: repoID, Now: now})
 	if err != nil {
 		t.Fatalf("search after rebuild failed: %v", err)
 	}
