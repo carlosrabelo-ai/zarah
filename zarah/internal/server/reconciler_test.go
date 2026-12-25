@@ -120,3 +120,77 @@ func TestReconcilerTargetsSingleRepo(t *testing.T) {
 		t.Fatalf("expected targeted hit for repoA, got %+v err=%v", hits, err)
 	}
 }
+
+func TestReconcilerAppliesRetractAndExpiration(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	defer idx.Close()
+
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	rec := newReconciler(store, idx, nil, func() time.Time { return now })
+	const repoID = "demo-000000000001"
+
+	idTarget, _ := uuidv7.New()
+	evTarget := spool.FromMemoryEvent(memory.Event{
+		ID:        idTarget,
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Decision to retract remotely",
+		Timestamp: now.Add(-2 * time.Hour),
+		MachineID: "machine-a",
+	}, "")
+	time.Sleep(2 * time.Millisecond)
+
+	idExpired, _ := uuidv7.New()
+	evExpired := spool.FromMemoryEvent(memory.Event{
+		ID:        idExpired,
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Decision already expired",
+		Timestamp: now.Add(-time.Hour),
+		MachineID: "machine-a",
+		ExpiresAt: now.Add(-10 * time.Minute).Format(time.RFC3339),
+	}, "")
+	time.Sleep(2 * time.Millisecond)
+
+	idRetract, _ := uuidv7.New()
+	evRetract := spool.FromMemoryEvent(memory.Event{
+		ID:         idRetract,
+		RepoID:     repoID,
+		Type:       memory.EventRetract,
+		Content:    "retracted",
+		Timestamp:  now.Add(-time.Minute),
+		MachineID:  "machine-b",
+		Supersedes: idTarget.String(),
+	}, "")
+
+	res, _, err := rec.ApplyBatch(context.Background(), []spool.SpoolEvent{evTarget, evExpired, evRetract})
+	if err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+	for i, r := range res {
+		if r.Status != "applied" {
+			t.Fatalf("res[%d] = %+v, want applied", i, r)
+		}
+	}
+
+	doc, ok, err := store.LoadState(repoID)
+	if err != nil || !ok {
+		t.Fatalf("LoadState: ok=%v err=%v", ok, err)
+	}
+	if len(doc.Decisions) != 0 || len(doc.CurrentAndNext) != 0 || len(doc.DeadEnds) != 0 {
+		t.Fatalf("expected all decisions retracted/expired from state.md: %+v", doc)
+	}
+
+	allEvents, err := store.LoadAllEvents(repoID)
+	if err != nil {
+		t.Fatalf("LoadAllEvents: %v", err)
+	}
+	if len(allEvents) != 3 {
+		t.Fatalf("expected 3 audit log events preserved, got %d", len(allEvents))
+	}
+}

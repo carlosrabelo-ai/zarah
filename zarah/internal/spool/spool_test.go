@@ -312,3 +312,67 @@ func TestValidateEventEdges(t *testing.T) {
 		t.Fatal("expected trailing data error from DecodeEventStrict")
 	}
 }
+
+func TestSpoolEventRetractAndExpiresValidation(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	exp := now.Add(7 * 24 * time.Hour).Format(time.RFC3339)
+	targetID, _ := uuidv7.New()
+	retractID, _ := uuidv7.New()
+
+	q := NewQueue(t.TempDir())
+
+	// Round-trip event with ExpiresAt.
+	expEv := FromMemoryEvent(memory.Event{
+		ID:        targetID,
+		RepoID:    "demo-000000000001",
+		Type:      memory.EventDecision,
+		Content:   "Expiring decision over sync",
+		Timestamp: now,
+		MachineID: "dev",
+		ExpiresAt: exp,
+	}, "")
+	if _, err := q.Enqueue(expEv); err != nil {
+		t.Fatalf("Enqueue expEv: %v", err)
+	}
+
+	// Round-trip RETRACT event.
+	retEv := FromMemoryEvent(memory.Event{
+		ID:         retractID,
+		RepoID:     "demo-000000000001",
+		Type:       memory.EventRetract,
+		Content:    "retracted",
+		Timestamp:  now.Add(time.Minute),
+		MachineID:  "dev",
+		Supersedes: targetID.String(),
+	}, "")
+	if _, err := q.Enqueue(retEv); err != nil {
+		t.Fatalf("Enqueue retEv: %v", err)
+	}
+
+	entries, corrupt, err := q.List()
+	if err != nil || corrupt != 0 || len(entries) != 2 {
+		t.Fatalf("List got len=%d corrupt=%d err=%v", len(entries), corrupt, err)
+	}
+	memExp, err := entries[0].Event.ToMemoryEvent()
+	if err != nil || memExp.ExpiresAt != exp {
+		t.Fatalf("ToMemoryEvent exp got ExpiresAt=%q err=%v, want %q", memExp.ExpiresAt, err, exp)
+	}
+	memRet, err := entries[1].Event.ToMemoryEvent()
+	if err != nil || memRet.Type != memory.EventRetract || memRet.Supersedes != targetID.String() {
+		t.Fatalf("ToMemoryEvent retract got %+v err=%v", memRet, err)
+	}
+
+	// RETRACT without supersedes must fail.
+	badRet := retEv
+	badRet.Supersedes = ""
+	if err := ValidateEvent(badRet); err == nil || !strings.Contains(err.Error(), "retract event requires a valid supersedes event_id") {
+		t.Fatalf("expected missing supersedes error, got %v", err)
+	}
+
+	// Invalid expires_at must fail.
+	badExp := expEv
+	badExp.ExpiresAt = "not-a-timestamp"
+	if err := ValidateEvent(badExp); err == nil || !strings.Contains(err.Error(), "invalid expires_at") {
+		t.Fatalf("expected invalid expires_at error, got %v", err)
+	}
+}

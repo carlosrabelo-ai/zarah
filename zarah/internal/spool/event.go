@@ -37,6 +37,7 @@ type SpoolEvent struct {
 	MachineID     string           `json:"machine_id"`
 	ContentHash   string           `json:"content_hash"`
 	Supersedes    string           `json:"supersedes,omitempty"`
+	ExpiresAt     string           `json:"expires_at,omitempty"`
 }
 
 // FromMemoryEvent converts an internal memory.Event into a SpoolEvent.
@@ -62,6 +63,7 @@ func FromMemoryEvent(ev memory.Event, remoteURL string) SpoolEvent {
 		MachineID:     ev.MachineID,
 		ContentHash:   hash,
 		Supersedes:    ev.Supersedes,
+		ExpiresAt:     ev.ExpiresAt,
 	}
 }
 
@@ -83,6 +85,14 @@ func (e SpoolEvent) ToMemoryEvent() (memory.Event, error) {
 		tags = make([]string, len(e.Tags))
 		copy(tags, e.Tags)
 	}
+	var expiresAt string
+	if e.ExpiresAt != "" {
+		exp, err := time.Parse(time.RFC3339, e.ExpiresAt)
+		if err != nil {
+			return memory.Event{}, fmt.Errorf("invalid expires_at %q: %w", e.ExpiresAt, err)
+		}
+		expiresAt = exp.UTC().Format(time.RFC3339)
+	}
 	return memory.Event{
 		ID:          id,
 		RepoID:      e.RepoID,
@@ -93,6 +103,7 @@ func (e SpoolEvent) ToMemoryEvent() (memory.Event, error) {
 		MachineID:   e.MachineID,
 		ContentHash: e.ContentHash,
 		Supersedes:  e.Supersedes,
+		ExpiresAt:   expiresAt,
 	}, nil
 }
 
@@ -137,9 +148,17 @@ func ValidateEvent(e SpoolEvent) error {
 	if e.ContentHash != expectedHash {
 		return fmt.Errorf("content_hash mismatch: got %s, want %s", e.ContentHash, expectedHash)
 	}
+	if e.Type == memory.EventRetract && e.Supersedes == "" {
+		return errors.New("retract event requires a valid supersedes event_id")
+	}
 	if e.Supersedes != "" {
 		if _, err := uuidv7.Parse(e.Supersedes); err != nil {
 			return fmt.Errorf("invalid supersedes %q: %w", e.Supersedes, err)
+		}
+	}
+	if e.ExpiresAt != "" {
+		if _, err := time.Parse(time.RFC3339, e.ExpiresAt); err != nil {
+			return fmt.Errorf("invalid expires_at %q: %w", e.ExpiresAt, err)
 		}
 	}
 	encoded, err := json.Marshal(e)
