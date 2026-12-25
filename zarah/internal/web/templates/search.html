@@ -11,6 +11,9 @@
       <option value="NEXT"{{if eq .Type "NEXT"}} selected{{end}}>NEXT</option>
       <option value="DEAD_END"{{if eq .Type "DEAD_END"}} selected{{end}}>DEAD_END</option>
     </select>
+    <input type="text" name="tag" value="{{.Tag}}" placeholder="tag (optional)" size="14">
+    <input type="text" name="since" value="{{.Since}}" placeholder="since (YYYY-MM-DD)" size="14">
+    <input type="text" name="until" value="{{.Until}}" placeholder="until (YYYY-MM-DD)" size="14">
     <button type="submit">Search</button>
   </form>
 </div>

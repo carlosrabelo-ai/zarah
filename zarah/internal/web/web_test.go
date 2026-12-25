@@ -324,6 +324,117 @@ func TestSearchPageRendersFTSHits(t *testing.T) {
 	}
 }
 
+func TestSearchWebTagAndTimeFilters(t *testing.T) {
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	h, cookie, store, idx := newTestWebHandler(t, now)
+	repoID := "demo-000000000001"
+
+	r1, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Older sqlite storage engine choice",
+		Tags:      []string{"sqlite", "arch"},
+		MachineID: "dev",
+		Now:       time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Append r1: %v", err)
+	}
+	if err := idx.UpsertEvent(context.Background(), r1.Event, r1.LogPath); err != nil {
+		t.Fatalf("UpsertEvent r1: %v", err)
+	}
+
+	r2, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Newer sqlite wal mode tuning",
+		Tags:      []string{"sqlite"},
+		MachineID: "dev",
+		Now:       time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Append r2: %v", err)
+	}
+	if err := idx.UpsertEvent(context.Background(), r2.Event, r2.LogPath); err != nil {
+		t.Fatalf("UpsertEvent r2: %v", err)
+	}
+
+	get := func(target string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	cases := []struct {
+		name    string
+		target  string
+		wantSub []string
+		denySub []string
+	}{
+		{
+			name:    "single tag",
+			target:  "/zarah/search?q=sqlite&tag=arch",
+			wantSub: []string{"1 result(s)", "Older", `name="tag"`, `name="since"`, `name="until"`, `value="arch"`},
+			denySub: []string{"Newer"},
+		},
+		{
+			name:    "comma separated tags AND",
+			target:  "/zarah/search?q=sqlite&tag=sqlite,arch",
+			wantSub: []string{"1 result(s)", "Older"},
+			denySub: []string{"Newer"},
+		},
+		{
+			name:    "since date bound",
+			target:  "/zarah/search?q=sqlite&since=2026-02-01",
+			wantSub: []string{"1 result(s)", "Newer", `value="2026-02-01"`},
+			denySub: []string{"Older"},
+		},
+		{
+			name:    "until date bound",
+			target:  "/zarah/search?q=sqlite&until=2026-02-01",
+			wantSub: []string{"1 result(s)", "Older", `value="2026-02-01"`},
+			denySub: []string{"Newer"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := get(tc.target)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s got %d, want 200:\n%s", tc.target, rec.Code, rec.Body.String())
+			}
+			assertSecurityHeaders(t, rec)
+			body := rec.Body.String()
+			for _, s := range tc.wantSub {
+				if !strings.Contains(body, s) {
+					t.Errorf("%s missing %q in body:\n%s", tc.target, s, body)
+				}
+			}
+			for _, s := range tc.denySub {
+				if strings.Contains(body, s) {
+					t.Errorf("%s unexpectedly contained %q in body:\n%s", tc.target, s, body)
+				}
+			}
+		})
+	}
+
+	// Invalid filter parameters return 400 Bad Request.
+	for _, bad := range []string{
+		"/zarah/search?q=sqlite&tag=-bad",
+		"/zarah/search?q=sqlite&since=not-a-date",
+		"/zarah/search?q=sqlite&until=2026-99-99",
+		"/zarah/search?q=sqlite&since=2026-06-01&until=2026-01-01",
+		"/zarah/search?since=invalid",
+	} {
+		rec := get(bad)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s got %d, want 400", bad, rec.Code)
+		}
+	}
+}
+
 func TestDashboardHidesEmptyLockOnlyDirectory(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	h, cookie, store, _ := newTestWebHandler(t, now)

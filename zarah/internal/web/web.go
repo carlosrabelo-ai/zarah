@@ -364,10 +364,35 @@ func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func parseWebSearchBound(field, raw string, endOfDay bool) (time.Time, bool, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, false, nil
+	}
+	if datePattern.MatchString(trimmed) {
+		t, err := time.Parse("2006-01-02", trimmed)
+		if err != nil {
+			return time.Time{}, false, fmt.Errorf("invalid %s", field)
+		}
+		if endOfDay {
+			return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.UTC), true, nil
+		}
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), true, nil
+	}
+	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return t.UTC(), true, nil
+	}
+	return time.Time{}, false, fmt.Errorf("invalid %s", field)
+}
+
 func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
 	typeRaw := strings.TrimSpace(r.URL.Query().Get("type"))
+	rawTagParams := r.URL.Query()["tag"]
+	tagDisplay := strings.TrimSpace(strings.Join(rawTagParams, ","))
+	since := strings.TrimSpace(r.URL.Query().Get("since"))
+	until := strings.TrimSpace(r.URL.Query().Get("until"))
 
 	if repo != "" && !projectid.IsValidRepoID(repo) {
 		http.Error(w, "invalid repo_id", http.StatusBadRequest)
@@ -383,17 +408,59 @@ func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
 		types = []memory.EventType{t}
 	}
 
+	var tags []string
+	if tagDisplay != "" {
+		var rawTags []string
+		for _, param := range rawTagParams {
+			for _, part := range strings.Split(param, ",") {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					rawTags = append(rawTags, trimmed)
+				}
+			}
+		}
+		var err error
+		tags, err = memory.NormalizeTags(rawTags)
+		if err != nil {
+			http.Error(w, "invalid tag", http.StatusBadRequest)
+			return
+		}
+	}
+
+	sinceTime, hasSince, err := parseWebSearchBound("since", since, false)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	untilTime, hasUntil, err := parseWebSearchBound("until", until, true)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if hasSince && hasUntil && sinceTime.After(untilTime) {
+		http.Error(w, "invalid time range: since is after until", http.StatusBadRequest)
+		return
+	}
+
 	var hits []index.SearchHit
 	searched := q != ""
 	if searched && c.idx != nil {
-		var err error
-		hits, err = c.idx.Search(r.Context(), index.SearchRequest{
+		var sErr error
+		hits, sErr = c.idx.Search(r.Context(), index.SearchRequest{
 			Query:  q,
 			RepoID: repo,
 			Types:  types,
+			Tags:   tags,
+			Since:  since,
+			Until:  until,
 			Limit:  25,
+			Now:    c.now(),
 		})
-		if err != nil {
+		if sErr != nil {
+			var valErr *memory.ValidationError
+			if errors.As(sErr, &valErr) {
+				http.Error(w, valErr.Error(), http.StatusBadRequest)
+				return
+			}
 			http.Error(w, "search failed", http.StatusInternalServerError)
 			return
 		}
@@ -405,6 +472,9 @@ func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Query    string
 		Repo     string
 		Type     string
+		Tag      string
+		Since    string
+		Until    string
 		Searched bool
 		Hits     []index.SearchHit
 	}{
@@ -413,6 +483,9 @@ func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Query:    q,
 		Repo:     repo,
 		Type:     typeRaw,
+		Tag:      tagDisplay,
+		Since:    since,
+		Until:    until,
 		Searched: searched,
 		Hits:     hits,
 	})
