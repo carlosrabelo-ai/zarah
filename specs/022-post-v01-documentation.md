@@ -1,6 +1,6 @@
 # 022 — Post-v0.1 documentation alignment
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `014, 015, 016, 017, 018, 019, 020, 021`
 - Kind: documentation
 
@@ -49,7 +49,7 @@ From [000-constitution.md](000-constitution.md):
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 022.1 Update bilingual READMEs — add `016`–`021` CLI examples, SSH alias resolution, and CI overview to `README.md` and `README-PT.md` while keeping identical heading-level parity.
+- [x] 022.1 Update bilingual READMEs — add `016`–`021` CLI examples, SSH alias resolution, and CI overview to `README.md` and `README-PT.md` while keeping identical heading-level parity.
 - [ ] 022.2 Update bilingual user and architecture guides — update `docs/user-guide*.md` and `docs/architecture*.md` covering `016`–`021` while keeping identical heading-level parity.
 - [ ] 022.3 Update bilingual MCP and hooks guides — document `memory_forget`, `memory_append.expires_at`, and `memory_search` filters/raw mode in `docs/mcp-and-hooks.md` and `docs/mcp-and-hooks-PT.md` while keeping identical heading-level parity.
 - [ ] 022.4 Align constitution tables — update `specs/000-constitution.md` workspace and CLI references to include `ui`, `doctor`, `projects`, `forget`, `history`, `init`, `.make/check-coverage.sh`, and `.github/workflows/ci.yml`.

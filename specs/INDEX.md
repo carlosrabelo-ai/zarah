@@ -65,4 +65,4 @@ Gates:
 | 019 | `done` | 004, 006, 011, 012 | [Event retraction and per-event expiration](019-event-retraction-and-expiration.md) |
 | 020 | `done` | 004, 005, 006, 013, 019 | [Search recency decay, filters, and event history](020-search-decay-filters-and-history.md) |
 | 021 | `done` | 001, 011, 012, 017 | [Guided workstation initialization](021-guided-workstation-init.md) |
-| 022 | `draft` | 014, 015, 016, 017, 018, 019, 020, 021 | [Post-v0.1 documentation alignment](022-post-v01-documentation.md) |
+| 022 | `implementing` | 014, 015, 016, 017, 018, 019, 020, 021 | [Post-v0.1 documentation alignment](022-post-v01-documentation.md) |

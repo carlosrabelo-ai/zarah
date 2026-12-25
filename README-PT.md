@@ -6,14 +6,14 @@ Sistema persistente de memória em Markdown (file-first) para agentes de program
 
 - Armazenar a memória autoritativa do projeto em arquivos Markdown simples versionados com Git
 - Manter cada pipeline de captura, deduplicação, compactação e busca 100% determinístico e zero-LLM
-- Compartilhar o contexto do projeto entre estações usando identidade agnóstica de caminho via remote Git
+- Compartilhar o contexto do projeto entre estações usando identidade agnóstica de caminho via remote Git com normalização de aliases OpenSSH
 - Manter um perfil global entre projetos em `_global` com teto rígido de 500 tokens
 - Inicializar repositórios existentes automaticamente com `zarah bootstrap` sem modificar arquivos do repo
 - Transferir contexto ativo entre agentes usando snapshots `handoff.md` de consumo único
-- Pesquisar logs históricos e estado ativo localmente via ranking BM25 em SQLite FTS5 pure-Go
+- Pesquisar logs e estado ativo localmente via SQLite FTS5 BM25 com decaimento de recência, filtros, expiração e histórico de retração
 - Instalar plugins não destrutivos para Antigravity, Claude Code, Gemini CLI, Codex CLI, Cursor e Command Code
 - Sincronizar filas offline UUIDv7 em localhost ou qualquer VPN via HTTP/REST autenticado por Bearer
-- Inspecionar projetos, logs, handoffs e buscas em um console Web somente leitura opcional e embutido
+- Inspecionar projetos, logs, handoffs, buscas e timelines de eventos em um console Web somente leitura embutido sob `/zarah/`
 
 ## Visão Geral
 
@@ -77,6 +77,8 @@ zarah state --project .
 
 ### Resolver identidade do projeto e semear memória
 
+Aliases de host SSH configurados em `~/.ssh/config` são normalizados automaticamente via `ssh -G` para que clones com aliases resolvam para o mesmo `repo_id` (defina `ZARAH_NO_SSH_CONFIG=1` para desabilitar).
+
 ```bash
 zarah id --project .
 zarah bootstrap --project . --dry-run --json
@@ -87,10 +89,14 @@ zarah bootstrap --project . --commits 10
 
 ```bash
 zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static builds"
+zarah append --type DECISION --expires 7d "Temporary migration flag"
 zarah append --global --type DECISION --tag style "Prefer concise idiomatic Go"
+zarah forget <event-id> --reason "Superseded"
+zarah history <event-id> --json
 zarah state --project .
 zarah state --global
-zarah search "sqlite" --type DECISION --limit 10
+zarah search "sqlite" --type DECISION --tag sqlite --since 2026-01-01 --limit 10
+zarah search "sqlite" --raw --limit 10
 zarah reindex
 ```
 
@@ -124,6 +130,15 @@ zarah sync --project . --push-only
 zarah sync --project . --pull-only
 ```
 
+### Inicialização de estação, diagnósticos e administração de projetos
+
+```bash
+zarah init --server-url http://10.8.0.1:7842 --token-stdin
+zarah doctor --project .
+zarah projects list
+zarah projects rm <repo-id> --yes
+```
+
 ### Servidor de sincronização e console Web somente leitura opcional
 
 ```bash
@@ -137,7 +152,7 @@ zarah ui --print
 
 ## Configuração
 
-`~/.config/zarah/config.yaml` (ou `--config <path>` / `ZARAH_CONFIG`) é opcional. Chaves omitidas herdam os valores padrão internos, então basta declarar o que diferir do padrão.
+`~/.config/zarah/config.yaml` (ou `--config <path>` / `ZARAH_CONFIG`) é opcional. Chaves omitidas herdam os valores padrão internos, então basta declarar o que diferir do padrão. Use `zarah init` para gerar uma configuração minimalista de estação com permissão `0600` e verificação opcional do servidor.
 
 Configuração mínima de estação cliente com sincronização habilitada:
 
@@ -195,6 +210,7 @@ export ZARAH_SYNC_ENABLED=true
 export ZARAH_SERVER_URL=http://10.8.0.1:7842
 export ZARAH_SYNC_TOKEN="replace-with-at-least-32-random-bytes"
 export ZARAH_SERVER_TOKEN="replace-with-at-least-32-random-bytes"
+export ZARAH_NO_SSH_CONFIG=1
 ```
 
 ## Estrutura do Projeto
@@ -206,6 +222,7 @@ zarah/
 target/                  # Binários compilados (target/debug/, target/release/, ignorado no git)
 dist/                    # Pacotes Debian (ignorado no git)
 .make/                   # Scripts de build, teste, instalação e empacotamento
+.github/workflows/       # Workflow de CI no GitHub Actions (quality, race, coverage e .deb)
 specs/                   # Especificações arquiteturais
 docs/                    # Guias técnicos bilíngues
 ```
@@ -224,6 +241,8 @@ make install-system    # Instalar binário em /usr/local/bin (sudo apenas se nec
 make uninstall-system  # Remover binário de /usr/local/bin (sudo apenas se necessário)
 make deploy HOST=<ip>  # Compilar e instalar/atualizar o .deb zarah-server via SSH
 ```
+
+O workflow de CI no GitHub Actions (`.github/workflows/ci.yml`) executa `make quality`, `go test -race ./...`, `./.make/check-coverage.sh` (cobertura ≥ 80% nos pacotes centrais) e a verificação dos pacotes `.deb`.
 
 ## Licença
 

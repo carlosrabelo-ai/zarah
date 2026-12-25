@@ -6,14 +6,14 @@ Persistent file-first Markdown memory system for coding agents with zero-LLM det
 
 - Store authoritative project memory as plain Markdown files versioned with Git
 - Keep every capture, dedup, compaction, and search pipeline 100% deterministic and zero-LLM
-- Share project context across workstations using path-agnostic Git remote identity
+- Share project context across workstations using path-agnostic Git remote identity with OpenSSH host alias normalization
 - Maintain a compact cross-project developer profile under `_global` with a 500-token ceiling
 - Seed existing repositories automatically with `zarah bootstrap` without modifying repo files
 - Hand off active task context across agents using consume-once `handoff.md` snapshots
-- Search historical logs and active state locally via pure-Go SQLite FTS5 BM25 ranking
+- Search logs and active state locally via SQLite FTS5 BM25 with recency decay, filters, expiration, and retraction history
 - Install non-destructive plugins for Antigravity, Claude Code, Gemini CLI, Codex CLI, Cursor, and Command Code
 - Sync offline UUIDv7 event spools over localhost or any VPN using Bearer-authenticated HTTP/REST
-- Inspect projects, logs, handoffs, and search results in an optional read-only embedded Web console
+- Inspect projects, logs, handoffs, search results, and event timelines in an embedded read-only Web console under `/zarah/`
 
 ## Overview
 
@@ -77,6 +77,8 @@ zarah state --project .
 
 ### Resolve project identity and seed memory
 
+SSH host aliases configured in `~/.ssh/config` are normalized automatically via `ssh -G` so clones using aliases resolve to the same `repo_id` (set `ZARAH_NO_SSH_CONFIG=1` to disable).
+
 ```bash
 zarah id --project .
 zarah bootstrap --project . --dry-run --json
@@ -87,10 +89,14 @@ zarah bootstrap --project . --commits 10
 
 ```bash
 zarah append --type DECISION --tag sqlite "Use modernc.org/sqlite for static builds"
+zarah append --type DECISION --expires 7d "Temporary migration flag"
 zarah append --global --type DECISION --tag style "Prefer concise idiomatic Go"
+zarah forget <event-id> --reason "Superseded"
+zarah history <event-id> --json
 zarah state --project .
 zarah state --global
-zarah search "sqlite" --type DECISION --limit 10
+zarah search "sqlite" --type DECISION --tag sqlite --since 2026-01-01 --limit 10
+zarah search "sqlite" --raw --limit 10
 zarah reindex
 ```
 
@@ -124,6 +130,15 @@ zarah sync --project . --push-only
 zarah sync --project . --pull-only
 ```
 
+### Workstation setup, diagnostics, and project administration
+
+```bash
+zarah init --server-url http://10.8.0.1:7842 --token-stdin
+zarah doctor --project .
+zarah projects list
+zarah projects rm <repo-id> --yes
+```
+
 ### Sync server and optional read-only Web console
 
 ```bash
@@ -137,7 +152,7 @@ zarah ui --print
 
 ## Configuration
 
-`~/.config/zarah/config.yaml` (or `--config <path>` / `ZARAH_CONFIG`) is optional. Omitted keys inherit built-in defaults, so you only need to declare values that differ from them.
+`~/.config/zarah/config.yaml` (or `--config <path>` / `ZARAH_CONFIG`) is optional. Omitted keys inherit built-in defaults, so you only need to declare values that differ from them. Use `zarah init` to generate a minimal `0600` workstation configuration with optional server verification.
 
 Minimal workstation config with sync enabled:
 
@@ -195,6 +210,7 @@ export ZARAH_SYNC_ENABLED=true
 export ZARAH_SERVER_URL=http://10.8.0.1:7842
 export ZARAH_SYNC_TOKEN="replace-with-at-least-32-random-bytes"
 export ZARAH_SERVER_TOKEN="replace-with-at-least-32-random-bytes"
+export ZARAH_NO_SSH_CONFIG=1
 ```
 
 ## Project Layout
@@ -206,6 +222,7 @@ zarah/
 target/                  # Compiled binaries (target/debug/, target/release/, git-ignored)
 dist/                    # Debian packages (git-ignored)
 .make/                   # Build, test, install, and packaging scripts
+.github/workflows/       # GitHub Actions CI workflow (quality, race, coverage, .deb)
 specs/                   # Architectural specifications
 docs/                    # Bilingual technical guides
 ```
@@ -224,6 +241,8 @@ make install-system    # Install binary to /usr/local/bin (sudo only if needed)
 make uninstall-system  # Remove binary from /usr/local/bin (sudo only if needed)
 make deploy HOST=<ip>  # Build and deploy/upgrade zarah-server .deb over SSH
 ```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) runs `make quality`, `go test -race ./...`, `./.make/check-coverage.sh` (≥ 80% coverage on core packages), and `.deb` packaging verification.
 
 ## License
 
