@@ -1,6 +1,6 @@
 # 018 — Continuous integration workflow and coverage gate
 
-- Status: `draft`
+- Status: `implementing`
 - Depends on: `002, 015`
 
 ## Goal
@@ -63,5 +63,5 @@ From [000-constitution.md](000-constitution.md):
 
 Check a box only in the change that implements that task. One change implements one task and stops. Set this spec to `done` in [INDEX.md](INDEX.md) only when every box is checked. Prefer one git commit per task. Keep each task atomic — do not join independent deliverables with "and".
 
-- [ ] 018.1 Add core coverage gate script — create executable `.make/check-coverage.sh` enforcing ≥ 80.0% coverage across `uuidv7`, `projectid`, `memory`, `index`, and `spool`; verify `./.make/check-coverage.sh` exits `0`.
+- [x] 018.1 Add core coverage gate script — create executable `.make/check-coverage.sh` enforcing ≥ 80.0% coverage across `uuidv7`, `projectid`, `memory`, `index`, and `spool`; verify `./.make/check-coverage.sh` exits `0`.
 - [ ] 018.2 Add GitHub Actions CI workflow — create `.github/workflows/ci.yml` running formatting, `make quality`, `-race`, `.make/check-coverage.sh`, `make build-linux`, `make package`, and `dpkg-deb --info`; verify YAML validity and local command equivalents pass.
