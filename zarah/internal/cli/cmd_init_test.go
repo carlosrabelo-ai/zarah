@@ -357,4 +357,20 @@ func TestInitTokenStdinAndServerVerification(t *testing.T) {
 	if nvRes.Verified || nvRes.VerifyError != "" {
 		t.Fatalf("unexpected --no-verify output: %+v", nvRes)
 	}
+
+	// 5. CLI dispatch via Run.
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"init", "--help"}, strings.NewReader(""), &out, &errBuf, "dev"); rc != exitOK || !strings.Contains(out.String(), "Usage: zarah init") {
+		t.Fatalf("Run init --help rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	}
+	dispatchPath := filepath.Join(t.TempDir(), "dispatch.yaml")
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--config", dispatchPath, "init", "--no-verify"}, strings.NewReader(""), &out, &errBuf, "dev"); rc != exitOK {
+		t.Fatalf("Run init rc=%d err=%q", rc, errBuf.String())
+	}
+	if _, err := os.Stat(dispatchPath); err != nil {
+		t.Fatalf("expected config created via Run dispatch: %v", err)
+	}
 }

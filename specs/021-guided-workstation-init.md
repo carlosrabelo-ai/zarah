@@ -1,6 +1,6 @@
 # 021 — Guided workstation initialization
 
-- Status: `implementing`
+- Status: `done`
 - Depends on: `001, 011, 012, 017`
 
 ## Goal
@@ -66,4 +66,4 @@ Check a box only in the change that implements that task. One change implements 
 
 - [x] 021.1 Implement minimal config generation and overwrite guard — add `zarah/internal/cli/cmd_init.go` handling `--server-url`, `--token`, `--token-stdin`, `--machine-id`, `--force`, and atomic `0600` write plus `TestInitWritesMinimalConfig0600` and `TestInitRefusesOverwriteWithoutForce` in `cmd_init_test.go`; verify tests pass.
 - [x] 021.2 Add optional server verification to `zarah init` — probe `/v1/health` and `/v1/status` with `1500ms` timeout, `--no-verify`, and token redaction plus `TestInitTokenStdinAndServerVerification` in `cmd_init_test.go`; verify tests pass.
-- [ ] 021.3 Wire `init` into CLI dispatch — register `init` in `zarah/internal/cli/cli.go`, run the temp-dir checkpoint, and verify `make quality` exits `0`.
+- [x] 021.3 Wire `init` into CLI dispatch — register `init` in `zarah/internal/cli/cli.go`, run the temp-dir checkpoint, and verify `make quality` exits `0`.

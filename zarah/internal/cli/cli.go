@@ -68,6 +68,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  ui         Open the web console in the default browser")
 	fmt.Fprintln(w, "  doctor     Diagnose local memory, spool, plugins, and sync server health")
 	fmt.Fprintln(w, "  projects   List or safely remove local stored projects")
+	fmt.Fprintln(w, "  init       Generate a minimal 0600 workstation config.yaml")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Global flags:")
 	fmt.Fprintln(w, "  --config <path>    Path to YAML configuration file")
@@ -155,6 +156,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runDoctor(opts, rest[1:], stdout, stderr, version)
 	case "projects":
 		return runProjects(opts, rest[1:], stdout, stderr)
+	case "init":
+		return runInit(opts, rest[1:], stdin, stdout, stderr, version)
 	default:
 		fmt.Fprintf(stderr, "zarah: unknown command %q\n", cmd)
 		return exitUsage
