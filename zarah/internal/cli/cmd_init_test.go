@@ -3,9 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
@@ -195,5 +198,163 @@ func TestInitRefusesOverwriteWithoutForce(t *testing.T) {
 	cfg, err := config.Load(destPath)
 	if err != nil || !cfg.Sync.Enabled {
 		t.Fatalf("expected valid sync-enabled config after overwrite, got cfg=%+v err=%v", cfg, err)
+	}
+}
+
+func TestInitTokenStdinAndServerVerification(t *testing.T) {
+	const validToken = "valid-secret-token-0123456789abcdef"
+	const wrongToken = "wrong-secret-token-0123456789abcdef"
+
+	var reqCount atomic.Int32
+	var healthStatus atomic.Int32
+	healthStatus.Store(http.StatusOK)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqCount.Add(1)
+		switch r.URL.Path {
+		case "/v1/health":
+			w.WriteHeader(int(healthStatus.Load()))
+		case "/v1/status":
+			if r.Header.Get("Authorization") == "Bearer "+validToken {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. Success (200 on /v1/health and /v1/status) via --token-stdin.
+	okPath := filepath.Join(t.TempDir(), "ok.yaml")
+	var out, errBuf bytes.Buffer
+	rc := runInit(
+		GlobalOptions{ConfigPath: okPath},
+		[]string{"--server-url", srv.URL, "--token-stdin", "--json"},
+		strings.NewReader(validToken+"\n"),
+		&out,
+		&errBuf,
+		"0.1.0-test",
+	)
+	if rc != exitOK {
+		t.Fatalf("verified init rc=%d, want 0 (out=%q err=%q)", rc, out.String(), errBuf.String())
+	}
+	if strings.Contains(out.String(), validToken) || strings.Contains(errBuf.String(), validToken) {
+		t.Fatalf("valid token leaked in output: out=%q err=%q", out.String(), errBuf.String())
+	}
+	var res initOutput
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal json: %v\n%s", err, out.String())
+	}
+	if !res.Verified || res.VerifyError != "" || res.Mode != "0600" || !res.SyncEnabled {
+		t.Fatalf("unexpected verified init output: %+v", res)
+	}
+	if info, err := os.Stat(okPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 config at %s, info=%v err=%v", okPath, info, err)
+	}
+
+	// 2. Auth failure (401 on /v1/status) in JSON mode keeps file and exits 1 without leaking token.
+	authPath := filepath.Join(t.TempDir(), "auth-fail.yaml")
+	out.Reset()
+	errBuf.Reset()
+	rc = runInit(
+		GlobalOptions{ConfigPath: authPath},
+		[]string{"--server-url", srv.URL, "--token-stdin", "--json"},
+		strings.NewReader(wrongToken+"\n"),
+		&out,
+		&errBuf,
+		"0.1.0-test",
+	)
+	if rc != exitRuntime {
+		t.Fatalf("auth failure rc=%d, want 1 (out=%q err=%q)", rc, out.String(), errBuf.String())
+	}
+	if strings.Contains(out.String(), wrongToken) || strings.Contains(errBuf.String(), wrongToken) {
+		t.Fatalf("wrong token leaked in output: out=%q err=%q", out.String(), errBuf.String())
+	}
+	var authRes initOutput
+	if err := json.Unmarshal(out.Bytes(), &authRes); err != nil {
+		t.Fatalf("unmarshal auth fail json: %v\n%s", err, out.String())
+	}
+	if authRes.Verified || !strings.Contains(authRes.VerifyError, "401") {
+		t.Fatalf("unexpected auth failure output: %+v", authRes)
+	}
+	if cfg, err := config.Load(authPath); err != nil || cfg.Sync.Token != wrongToken {
+		t.Fatalf("expected written config kept after failed verify, cfg=%+v err=%v", cfg, err)
+	}
+
+	// Plain-text auth failure reports verified=false on stdout and error on stderr.
+	out.Reset()
+	errBuf.Reset()
+	rc = runInit(
+		GlobalOptions{ConfigPath: authPath},
+		[]string{"--force", "--server-url", srv.URL, "--token-stdin"},
+		strings.NewReader(wrongToken+"\n"),
+		&out,
+		&errBuf,
+		"0.1.0-test",
+	)
+	if rc != exitRuntime || !strings.Contains(out.String(), "verified=false") || !strings.Contains(errBuf.String(), "401") {
+		t.Fatalf("unexpected plain auth failure: rc=%d out=%q err=%q", rc, out.String(), errBuf.String())
+	}
+	if strings.Contains(out.String(), wrongToken) || strings.Contains(errBuf.String(), wrongToken) {
+		t.Fatalf("wrong token leaked in plain output: out=%q err=%q", out.String(), errBuf.String())
+	}
+
+	// 3. Health failure (503 on /v1/health) keeps file and exits 1.
+	healthStatus.Store(http.StatusServiceUnavailable)
+	healthPath := filepath.Join(t.TempDir(), "health-fail.yaml")
+	out.Reset()
+	errBuf.Reset()
+	rc = runInit(
+		GlobalOptions{ConfigPath: healthPath},
+		[]string{"--server-url", srv.URL, "--token-stdin", "--json"},
+		strings.NewReader(validToken+"\n"),
+		&out,
+		&errBuf,
+		"0.1.0-test",
+	)
+	if rc != exitRuntime {
+		t.Fatalf("health failure rc=%d, want 1", rc)
+	}
+	var hRes initOutput
+	if err := json.Unmarshal(out.Bytes(), &hRes); err != nil {
+		t.Fatalf("unmarshal health fail json: %v\n%s", err, out.String())
+	}
+	if hRes.Verified || !strings.Contains(hRes.VerifyError, "503") {
+		t.Fatalf("unexpected health failure output: %+v", hRes)
+	}
+	if _, err := os.Stat(healthPath); err != nil {
+		t.Fatalf("expected config file preserved on health failure: %v", err)
+	}
+	if strings.Contains(out.String(), validToken) || strings.Contains(errBuf.String(), validToken) {
+		t.Fatalf("token leaked on health failure")
+	}
+
+	// 4. --no-verify performs zero HTTP requests.
+	reqCount.Store(0)
+	noVerifyPath := filepath.Join(t.TempDir(), "noverify.yaml")
+	out.Reset()
+	errBuf.Reset()
+	rc = runInit(
+		GlobalOptions{ConfigPath: noVerifyPath},
+		[]string{"--server-url", srv.URL, "--token-stdin", "--no-verify", "--json"},
+		strings.NewReader(validToken+"\n"),
+		&out,
+		&errBuf,
+		"0.1.0-test",
+	)
+	if rc != exitOK {
+		t.Fatalf("--no-verify rc=%d, want 0 (err=%q)", rc, errBuf.String())
+	}
+	if reqCount.Load() != 0 {
+		t.Fatalf("expected 0 HTTP requests with --no-verify, got %d", reqCount.Load())
+	}
+	var nvRes initOutput
+	if err := json.Unmarshal(out.Bytes(), &nvRes); err != nil {
+		t.Fatal(err)
+	}
+	if nvRes.Verified || nvRes.VerifyError != "" {
+		t.Fatalf("unexpected --no-verify output: %+v", nvRes)
 	}
 }

@@ -1,20 +1,26 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
 )
 
-const maxInitTokenBytes = 4096
+const (
+	maxInitTokenBytes = 4096
+	initVerifyTimeout = 1500 * time.Millisecond
+)
 
 type initOutput struct {
 	Path        string `json:"path"`
@@ -95,7 +101,57 @@ func readTokenFromStdin(stdin io.Reader) (string, int, error) {
 	return tok, exitOK, nil
 }
 
-func runInit(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, _ string) int {
+func verifyInitServer(serverURL, token, version string) error {
+	if version == "" {
+		version = "dev"
+	}
+	client := &http.Client{Timeout: initVerifyTimeout}
+
+	hCtx, hCancel := context.WithTimeout(context.Background(), initVerifyTimeout)
+	defer hCancel()
+	hReq, err := http.NewRequestWithContext(hCtx, http.MethodGet, serverURL+"/v1/health", nil)
+	if err != nil {
+		return errors.New(redactToken(fmt.Sprintf("health probe failed: %v", err), token))
+	}
+	hReq.Header.Set("User-Agent", "zarah/"+version)
+	hResp, err := client.Do(hReq)
+	if err != nil {
+		return errors.New(redactToken(fmt.Sprintf("health probe failed: %v", err), token))
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(hResp.Body, maxInitTokenBytes))
+	_ = hResp.Body.Close()
+	if hResp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health probe returned HTTP %d", hResp.StatusCode)
+	}
+
+	if token == "" {
+		return nil
+	}
+
+	sCtx, sCancel := context.WithTimeout(context.Background(), initVerifyTimeout)
+	defer sCancel()
+	sReq, err := http.NewRequestWithContext(sCtx, http.MethodGet, serverURL+"/v1/status", nil)
+	if err != nil {
+		return errors.New(redactToken(fmt.Sprintf("status probe failed: %v", err), token))
+	}
+	sReq.Header.Set("User-Agent", "zarah/"+version)
+	sReq.Header.Set("Authorization", "Bearer "+token)
+	sResp, err := client.Do(sReq)
+	if err != nil {
+		return errors.New(redactToken(fmt.Sprintf("status probe failed: %v", err), token))
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(sResp.Body, maxInitTokenBytes))
+	_ = sResp.Body.Close()
+	if sResp.StatusCode == http.StatusUnauthorized || sResp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("auth probe rejected with HTTP %d", sResp.StatusCode)
+	}
+	if sResp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status probe returned HTTP %d", sResp.StatusCode)
+	}
+	return nil
+}
+
+func runInit(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	var serverURLRaw, tokenFlag, machineIDRaw string
 	var tokenStdin, force, noVerify, asJSON bool
 
@@ -178,21 +234,38 @@ func runInit(global GlobalOptions, args []string, stdin io.Reader, stdout, stder
 		return exitRuntime
 	}
 
-	_ = noVerify
 	out := initOutput{
 		Path:        destPath,
 		Mode:        "0600",
 		SyncEnabled: serverURL != "",
-		Verified:    false,
 	}
+	exitCode := exitOK
+	verifying := serverURL != "" && !noVerify
+	if verifying {
+		if err := verifyInitServer(serverURL, token, version); err != nil {
+			out.Verified = false
+			out.VerifyError = redactToken(err.Error(), token)
+			exitCode = exitRuntime
+		} else {
+			out.Verified = true
+		}
+	}
+
 	if asJSON {
 		if err := writeIndentedJSON(stdout, out); err != nil {
 			fmt.Fprintf(stderr, "zarah init: encode json: %v\n", err)
 			return exitRuntime
 		}
-		return exitOK
+		return exitCode
 	}
 
+	if verifying {
+		fmt.Fprintf(stdout, "wrote %s (mode 0600, sync=true, verified=%t)\n", out.Path, out.Verified)
+		if !out.Verified {
+			fmt.Fprintf(stderr, "zarah init: verification failed: %s\n", out.VerifyError)
+		}
+		return exitCode
+	}
 	fmt.Fprintf(stdout, "wrote %s (mode 0600, sync=%t)\n", out.Path, out.SyncEnabled)
-	return exitOK
+	return exitCode
 }
