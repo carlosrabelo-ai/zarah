@@ -745,6 +745,12 @@ func TestCommandCodeInstallMergeExportAndUninstall(t *testing.T) {
 	if err != nil || !strings.Contains(string(mcpRaw), `"mcpServers"`) || !strings.Contains(string(mcpRaw), `"zarah"`) {
 		t.Fatalf("unexpected mcp.json: err=%v body=%s", err, string(mcpRaw))
 	}
+	if !strings.Contains(string(mcpRaw), agentPluginsMCPSchemaURL) || !strings.Contains(string(mcpRaw), `"type": "stdio"`) {
+		t.Fatalf("mcp.json missing Agent Plugins 1.0.0 schema or stdio type:\n%s", string(mcpRaw))
+	}
+	if !strings.Contains(string(mcpRaw), `"command": "zarah"`) {
+		t.Fatalf("commandcode plugin mcp.json must use bare \"zarah\" command:\n%s", string(mcpRaw))
+	}
 	if !pathExists(filepath.Join(pluginRoot, "skills", "zarah-memory", "SKILL.md")) {
 		t.Fatalf("missing skills/zarah-memory/SKILL.md")
 	}
@@ -826,5 +832,69 @@ func TestCommandCodeInstallMergeExportAndUninstall(t *testing.T) {
 	}
 	if ok, _ := commandCodeInstalledPaths(ScopeWorkspace, home, proj); ok {
 		t.Fatalf("expected workspace commandcode uninstalled")
+	}
+}
+
+func TestAllPluginsAcceptBareAndAbsoluteBinPath(t *testing.T) {
+	for _, bin := range []string{"zarah", "/custom/bin/zarah"} {
+		t.Run("bin="+bin, func(t *testing.T) {
+			home := t.TempDir()
+			proj := t.TempDir()
+
+			for _, tool := range AllTools() {
+				if _, err := Install(InstallOptions{
+					Tool:       tool,
+					Scope:      ScopeUser,
+					HomeDir:    home,
+					ProjectDir: proj,
+					BinPath:    bin,
+					Version:    "1.0.0",
+				}); err != nil {
+					t.Fatalf("Install(%s, %s): %v", tool, bin, err)
+				}
+			}
+
+			// Command Code user mcp.json always uses bare "zarah" per Agent Plugins 1.0.0.
+			ccMCP, err := os.ReadFile(filepath.Join(home, ".commandcode", "plugins", "zarah", "mcp.json"))
+			if err != nil || !strings.Contains(string(ccMCP), `"command": "zarah"`) {
+				t.Fatalf("commandcode user mcp.json must use bare zarah: err=%v body=%s", err, string(ccMCP))
+			}
+
+			// Command Code workspace .mcp.json uses chosen bin.
+			if _, err := Install(InstallOptions{
+				Tool:       ToolCommandCode,
+				Scope:      ScopeWorkspace,
+				HomeDir:    home,
+				ProjectDir: proj,
+				BinPath:    bin,
+				Version:    "1.0.0",
+			}); err != nil {
+				t.Fatalf("Install(commandcode workspace, %s): %v", bin, err)
+			}
+
+			// All other configs and hooks must use the exact chosen bin.
+			wantFiles := []string{
+				filepath.Join(home, ".commandcode", "settings.json"),
+				filepath.Join(proj, ".mcp.json"),
+				filepath.Join(home, ".gemini", "config", "plugins", "zarah", "mcp_config.json"),
+				filepath.Join(home, ".gemini", "config", "plugins", "zarah", "hooks.json"),
+				filepath.Join(home, ".claude.json"),
+				filepath.Join(home, ".claude", "settings.json"),
+				filepath.Join(home, ".gemini", "extensions", "zarah", "gemini-extension.json"),
+				filepath.Join(home, ".gemini", "extensions", "zarah", "hooks", "hooks.json"),
+				filepath.Join(home, ".codex", "config.toml"),
+				filepath.Join(home, ".cursor", "mcp.json"),
+				filepath.Join(home, ".cursor", "hooks.json"),
+			}
+			for _, f := range wantFiles {
+				raw, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatalf("read %s: %v", f, err)
+				}
+				if !strings.Contains(string(raw), bin) {
+					t.Fatalf("%s missing expected bin %q:\n%s", f, bin, string(raw))
+				}
+			}
+		})
 	}
 }

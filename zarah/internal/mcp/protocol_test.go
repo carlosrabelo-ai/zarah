@@ -188,3 +188,67 @@ func TestWriteResponseNewlineDelimited(t *testing.T) {
 		t.Fatalf("unexpected r3: %+v", r3)
 	}
 }
+
+func TestTryParseClientResponse(t *testing.T) {
+	t.Run("result response", func(t *testing.T) {
+		resp, ok := TryParseClientResponse([]byte(`{"jsonrpc":"2.0","id":"zarah-roots-1","result":{"roots":[{"uri":"file:///tmp/repo"}]}}`))
+		if !ok {
+			t.Fatal("expected ok=true for valid result response")
+		}
+		if string(resp.ID) != `"zarah-roots-1"` || resp.Error != nil || !strings.Contains(string(resp.Result), "file:///tmp/repo") {
+			t.Fatalf("unexpected parsed client response: %+v", resp)
+		}
+	})
+
+	t.Run("error response", func(t *testing.T) {
+		resp, ok := TryParseClientResponse([]byte(`{"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"Method not found"}}`))
+		if !ok {
+			t.Fatal("expected ok=true for valid error response")
+		}
+		if string(resp.ID) != "7" || resp.Error == nil || resp.Error.Code != ErrCodeMethodNotFound {
+			t.Fatalf("unexpected parsed client error response: %+v", resp)
+		}
+	})
+
+	rejected := []struct {
+		name string
+		line string
+	}{
+		{name: "malformed json", line: `{bad`},
+		{name: "wrong jsonrpc", line: `{"jsonrpc":"1.0","id":1,"result":{}}`},
+		{name: "has method", line: `{"jsonrpc":"2.0","id":1,"method":"ping","result":{}}`},
+		{name: "missing id", line: `{"jsonrpc":"2.0","result":{}}`},
+		{name: "no result or error", line: `{"jsonrpc":"2.0","id":2}`},
+		{name: "invalid error object", line: `{"jsonrpc":"2.0","id":2,"error":"bad"}`},
+		{name: "oversize line", line: strings.Repeat("a", MaxLineBytes+1)},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := TryParseClientResponse([]byte(tc.line)); ok {
+				t.Fatalf("expected ok=false for %s", tc.line)
+			}
+		})
+	}
+}
+
+func TestWriteRequestNewlineDelimited(t *testing.T) {
+	var buf bytes.Buffer
+	err := WriteRequest(&buf, Request{
+		ID:     json.RawMessage(`"zarah-roots-1"`),
+		Method: "roots/list",
+	})
+	if err != nil {
+		t.Fatalf("WriteRequest: %v", err)
+	}
+	raw := buf.String()
+	if !strings.HasSuffix(raw, "\n") || strings.Count(raw, "\n") != 1 {
+		t.Fatalf("expected single newline-terminated line, got %q", raw)
+	}
+	var req Request
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		t.Fatalf("unmarshal written request: %v", err)
+	}
+	if req.JSONRPC != "2.0" || string(req.ID) != `"zarah-roots-1"` || req.Method != "roots/list" {
+		t.Fatalf("unexpected request: %+v", req)
+	}
+}

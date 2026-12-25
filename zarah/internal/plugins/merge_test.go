@@ -35,9 +35,24 @@ func TestParseToolScopeAndDetect(t *testing.T) {
 		t.Fatalf("expected error for invalid scope")
 	}
 
-	absBin, err := ResolveBinaryPath("zarah")
-	if err != nil || !filepath.IsAbs(absBin) {
-		t.Fatalf("ResolveBinaryPath override failed: %q err=%v", absBin, err)
+	bareBin, err := ResolveBinaryPath("zarah")
+	if err != nil || bareBin != "zarah" {
+		t.Fatalf("ResolveBinaryPath(zarah) = %q err=%v, want bare \"zarah\"", bareBin, err)
+	}
+	relBin, err := ResolveBinaryPath("./bin/zarah")
+	if err != nil || !filepath.IsAbs(relBin) {
+		t.Fatalf("ResolveBinaryPath(./bin/zarah) = %q err=%v, want abs path", relBin, err)
+	}
+	absBin, err := ResolveBinaryPath("/usr/local/bin/zarah")
+	if err != nil || absBin != "/usr/local/bin/zarah" {
+		t.Fatalf("ResolveBinaryPath(/usr/local/bin/zarah) = %q err=%v", absBin, err)
+	}
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	tildeBin, err := ResolveBinaryPath("~/bin/zarah")
+	wantTilde := filepath.Join(fakeHome, "bin", "zarah")
+	if err != nil || tildeBin != wantTilde {
+		t.Fatalf("ResolveBinaryPath(~/bin/zarah) = %q err=%v, want %q", tildeBin, err, wantTilde)
 	}
 
 	// Stub lookPath so DetectInstalled depends solely on fake home directory.
@@ -194,5 +209,72 @@ func TestManagedBlockTOMLAndMarkdown(t *testing.T) {
 	mdClean, changed := removeManagedBlock(md, MDBeginMarker, MDEndMarker)
 	if !changed || mdClean != "# My Rules\n" {
 		t.Fatalf("unexpected markdown cleanup: changed=%v got=%q", changed, mdClean)
+	}
+}
+
+func TestDiscoverBinaryCandidates(t *testing.T) {
+	home := t.TempDir()
+	localBinDir := filepath.Join(home, ".local", "bin")
+	pathDir := t.TempDir()
+	if err := os.MkdirAll(localBinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	localBin := filepath.Join(localBinDir, "zarah")
+	if err := os.WriteFile(localBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pathBin := filepath.Join(pathDir, "zarah")
+	if err := os.WriteFile(pathBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink to pathBin should deduplicate.
+	linkPath := filepath.Join(t.TempDir(), "zarah-link")
+	if err := os.Symlink(pathBin, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	origLookPath := lookPath
+	lookPath = func(name string) (string, error) {
+		if name == "zarah" {
+			return linkPath, nil
+		}
+		return "", os.ErrNotExist
+	}
+	t.Cleanup(func() { lookPath = origLookPath })
+
+	candidates := DiscoverBinaryCandidates(home)
+	if len(candidates) < 2 {
+		t.Fatalf("expected at least 2 candidates, got %v", candidates)
+	}
+	if candidates[0] != linkPath {
+		t.Fatalf("expected PATH candidate first (%s), got %v", linkPath, candidates)
+	}
+	foundLocal := false
+	seenPath := 0
+	for _, c := range candidates {
+		if c == localBin {
+			foundLocal = true
+		}
+		if c == pathBin || c == linkPath {
+			seenPath++
+		}
+	}
+	if !foundLocal {
+		t.Fatalf("expected ~/.local/bin/zarah in candidates: %v", candidates)
+	}
+	if seenPath != 1 {
+		t.Fatalf("expected symlinked PATH binary deduplicated, got %d in %v", seenPath, candidates)
+	}
+
+	// Non-executable file must not be treated as executable.
+	nonExec := filepath.Join(t.TempDir(), "zarah")
+	if err := os.WriteFile(nonExec, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if IsExecutableFile(nonExec) {
+		t.Fatalf("expected non-executable file rejected")
+	}
+	if !IsBareBinaryName("zarah") || IsBareBinaryName("./zarah") || IsBareBinaryName("/usr/bin/zarah") || IsBareBinaryName("~/zarah") {
+		t.Fatalf("unexpected IsBareBinaryName results")
 	}
 }

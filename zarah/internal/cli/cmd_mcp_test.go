@@ -59,6 +59,23 @@ func TestMCPCommandPipeSmoke(t *testing.T) {
 	}
 }
 
+func TestMCPCommandRepoIDFlag(t *testing.T) {
+	dataDir := t.TempDir()
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_append","arguments":{"type":"DECISION","content":"Scoped by --repo-id"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_get_state","arguments":{}}}`,
+	}, "\n") + "\n"
+
+	var stdout, stderr bytes.Buffer
+	rc := Run([]string{"mcp", "--data-dir", dataDir, "--repo-id", "demo-000000000042"}, strings.NewReader(input), &stdout, &stderr, "0.1.0-test")
+	if rc != 0 {
+		t.Fatalf("zarah mcp --repo-id exited %d, want 0 (stderr=%q)", rc, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "demo-000000000042") || !strings.Contains(stdout.String(), "Scoped by --repo-id") {
+		t.Fatalf("unexpected stdout: %s", stdout.String())
+	}
+}
+
 func TestMCPCommandValidation(t *testing.T) {
 	missingCfg := filepath.Join(t.TempDir(), "missing.yaml")
 	cases := []struct {
@@ -68,6 +85,8 @@ func TestMCPCommandValidation(t *testing.T) {
 		{name: "unknown flag", args: []string{"mcp", "--unknown"}},
 		{name: "extra arg", args: []string{"mcp", "extra"}},
 		{name: "missing explicit config", args: []string{"--config", missingCfg, "mcp"}},
+		{name: "project and repo-id combined", args: []string{"mcp", "--project", t.TempDir(), "--repo-id", "demo-000000000001"}},
+		{name: "invalid repo-id", args: []string{"mcp", "--repo-id", "BAD_ID"}},
 	}
 
 	for _, tc := range cases {

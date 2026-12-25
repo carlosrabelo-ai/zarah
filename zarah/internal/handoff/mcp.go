@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
-	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
 
 var schemaMemoryHandoff = json.RawMessage(`{
@@ -23,7 +21,10 @@ var schemaMemoryHandoff = json.RawMessage(`{
     "next_step": { "type": "string", "maxLength": 512 },
     "from_agent": { "type": "string", "maxLength": 64 },
     "ttl_hours": { "type": "integer", "minimum": 1, "maximum": 720, "default": 72 },
-    "project_path": { "type": "string" },
+    "project_path": {
+      "type": "string",
+      "description": "Absolute or relative path inside the target repository. Recommended when the MCP host runs outside the workspace; auto-resolved from MCP roots, workspace env, or validated CWD."
+    },
     "repo_id": { "type": "string" }
   }
 }`)
@@ -59,7 +60,7 @@ func RegisterMCPTool(srv *mcp.Server, opts MCPOptions) {
 		Name:        "memory_handoff",
 		Description: "Write, read, or clear a bounded single-slot cross-agent handoff.md snapshot.",
 		InputSchema: schemaMemoryHandoff,
-	}, func(_ context.Context, rawArgs json.RawMessage) (any, bool, error) {
+	}, func(ctx context.Context, rawArgs json.RawMessage) (any, bool, error) {
 		var args handoffToolArgs
 		trimmed := bytes.TrimSpace(rawArgs)
 		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -74,13 +75,18 @@ func RegisterMCPTool(srv *mcp.Server, opts MCPOptions) {
 			return "invalid arguments: unexpected trailing data", true, nil
 		}
 
-		repoID, rootDir, isValErr, err := resolveToolScope(opts.DataDir, opts.DefaultProject, args.ProjectPath, args.RepoID)
+		effectiveProjectPath := args.ProjectPath
+		if effectiveProjectPath == "" {
+			effectiveProjectPath = opts.DefaultProject
+		}
+		scope, isValErr, err := srv.ResolveScope(ctx, effectiveProjectPath, args.RepoID, false)
 		if err != nil {
 			if isValErr {
 				return err.Error(), true, nil
 			}
 			return nil, false, err
 		}
+		repoID, rootDir := scope.RepoID, scope.RootDir
 
 		switch args.Action {
 		case "write":
@@ -120,26 +126,4 @@ func RegisterMCPTool(srv *mcp.Server, opts MCPOptions) {
 			return fmt.Sprintf("invalid action %q: expected write, read, or clear", args.Action), true, nil
 		}
 	})
-}
-
-func resolveToolScope(dataDir, defaultProject, projectPath, repoIDFlag string) (string, string, bool, error) {
-	if repoIDFlag != "" {
-		if !projectid.IsValidRepoID(repoIDFlag) {
-			return "", "", true, fmt.Errorf("invalid repo_id %q", repoIDFlag)
-		}
-		return repoIDFlag, "", false, nil
-	}
-	dir := projectPath
-	if dir == "" {
-		dir = defaultProject
-	}
-	id, err := projectid.Resolve(dir, dataDir)
-	if err != nil {
-		var invErr *projectid.InvalidZarahIDError
-		if errors.As(err, &invErr) {
-			return "", "", true, err
-		}
-		return "", "", false, err
-	}
-	return id.RepoID, id.RootDir, false, nil
 }

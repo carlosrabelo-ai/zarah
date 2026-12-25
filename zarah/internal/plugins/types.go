@@ -106,11 +106,117 @@ func ParseScope(raw string) (Scope, error) {
 	}
 }
 
-// ResolveBinaryPath resolves the zarah binary path using override, PATH lookup,
-// or the currently running executable.
+// IsBareBinaryName reports whether raw is a bare executable name without any
+// directory separator or leading relative/home prefix (e.g. "zarah").
+func IsBareBinaryName(raw string) bool {
+	if raw == "" || strings.HasPrefix(raw, ".") || strings.HasPrefix(raw, "~") {
+		return false
+	}
+	return !strings.ContainsRune(raw, '/') && !strings.ContainsRune(raw, filepath.Separator)
+}
+
+// IsExecutableFile reports whether path exists, is not a directory, and has an
+// executable permission bit set.
+func IsExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return (info.Mode().Perm() & 0o111) != 0
+}
+
+// BinaryOnPath reports whether name can be resolved via PATH.
+func BinaryOnPath(name string) bool {
+	_, err := lookPath(name)
+	return err == nil
+}
+
+func expandHomePath(raw, homeDir string) (string, error) {
+	if raw != "~" && !strings.HasPrefix(raw, "~/") {
+		return raw, nil
+	}
+	if homeDir == "" {
+		var err error
+		homeDir, err = os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory: %w", err)
+		}
+	}
+	if raw == "~" {
+		return homeDir, nil
+	}
+	return filepath.Join(homeDir, raw[2:]), nil
+}
+
+func standardBinaryLocations(homeDir string) []string {
+	paths := []string{"/usr/local/bin/zarah"}
+	if strings.TrimSpace(homeDir) != "" {
+		paths = append(paths, filepath.Join(homeDir, ".local", "bin", "zarah"))
+	}
+	paths = append(paths, "/usr/bin/zarah")
+	return paths
+}
+
+// DiscoverBinaryCandidates returns deduplicated, existing executable paths for
+// zarah in priority order: PATH, /usr/local/bin/zarah, ~/.local/bin/zarah,
+// /usr/bin/zarah, and the currently running executable (skipping *.test
+// binaries when other candidates exist).
+func DiscoverBinaryCandidates(homeDir string) []string {
+	seen := make(map[string]bool)
+	var out []string
+
+	add := func(raw string) {
+		if strings.TrimSpace(raw) == "" {
+			return
+		}
+		abs, err := filepath.Abs(raw)
+		if err != nil {
+			return
+		}
+		if !IsExecutableFile(abs) {
+			return
+		}
+		key := filepath.Clean(abs)
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			key = filepath.Clean(resolved)
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, filepath.Clean(abs))
+	}
+
+	if p, err := lookPath("zarah"); err == nil && p != "" {
+		add(p)
+	}
+	for _, p := range standardBinaryLocations(homeDir) {
+		add(p)
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		if resolved, symErr := filepath.EvalSymlinks(exe); symErr == nil {
+			exe = resolved
+		}
+		if !strings.HasSuffix(exe, ".test") || len(out) == 0 {
+			add(exe)
+		}
+	}
+	return out
+}
+
+// ResolveBinaryPath resolves the zarah binary path using override (preserving
+// bare names like "zarah" and expanding "~/"), PATH lookup, standard install
+// locations, or the currently running executable.
 func ResolveBinaryPath(override string) (string, error) {
 	if trimmed := strings.TrimSpace(override); trimmed != "" {
-		abs, err := filepath.Abs(trimmed)
+		if IsBareBinaryName(trimmed) {
+			return trimmed, nil
+		}
+		expanded, err := expandHomePath(trimmed, "")
+		if err != nil {
+			return "", fmt.Errorf("resolve binary path %q: %w", trimmed, err)
+		}
+		abs, err := filepath.Abs(expanded)
 		if err != nil {
 			return "", fmt.Errorf("resolve binary path %q: %w", trimmed, err)
 		}
@@ -121,6 +227,12 @@ func ResolveBinaryPath(override string) (string, error) {
 			return abs, nil
 		}
 		return p, nil
+	}
+	homeDir, _ := os.UserHomeDir()
+	for _, cand := range standardBinaryLocations(homeDir) {
+		if IsExecutableFile(cand) {
+			return cand, nil
+		}
 	}
 	if exe, err := os.Executable(); err == nil && exe != "" {
 		if resolved, symErr := filepath.EvalSymlinks(exe); symErr == nil {

@@ -1,9 +1,12 @@
 package handoff
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -417,4 +420,119 @@ func TestCaptureFiltersSecrets(t *testing.T) {
 	if doc.NextStep != "Safe next step" {
 		t.Fatalf("expected safe NEXT preserved, got %q", doc.NextStep)
 	}
+}
+
+func TestMCPMemoryHandoffRejectsPluginDirAndUsesRoots(t *testing.T) {
+	home := t.TempDir()
+	dataDir := t.TempDir()
+	pluginDir := filepath.Join(home, ".commandcode", "plugins", "zarah")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "mcp.json"), []byte(`{"mcpServers":{"zarah":{"command":"zarah","args":["mcp"]}}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoDir := filepath.Join(t.TempDir(), "potyra")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, ".zarah-id"), []byte("dev-potyra-038a3076ed99\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	t.Run("no context fails explicitly", func(t *testing.T) {
+		srv := mcp.NewServer(mcp.Options{
+			Version:     "test",
+			DataDir:     dataDir,
+			Store:       store,
+			Getwd:       func() (string, error) { return pluginDir, nil },
+			Getenv:      func(string) string { return "" },
+			UserHomeDir: func() (string, error) { return home, nil },
+		})
+		RegisterMCPTool(srv, MCPOptions{
+			DataDir: dataDir,
+			Store:   store,
+			Now:     func() time.Time { return now },
+		})
+		var stdout bytes.Buffer
+		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"read"}}}` + "\n"
+		if err := srv.Serve(context.Background(), strings.NewReader(in), &stdout); err != nil {
+			t.Fatalf("srv.Serve: %v", err)
+		}
+		var resp struct {
+			Result mcp.ToolCallResult `json:"result"`
+		}
+		if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &resp); err != nil {
+			t.Fatalf("unmarshal response %q: %v", stdout.String(), err)
+		}
+		if !resp.Result.IsError || !strings.Contains(resp.Result.Content[0].Text, "project_path") {
+			t.Fatalf("expected explicit error asking for project_path, got %+v", resp.Result)
+		}
+	})
+
+	t.Run("resolves via MCP roots", func(t *testing.T) {
+		srv := mcp.NewServer(mcp.Options{
+			Version:      "test",
+			DataDir:      dataDir,
+			Store:        store,
+			Getwd:        func() (string, error) { return pluginDir, nil },
+			Getenv:       func(string) string { return "" },
+			UserHomeDir:  func() (string, error) { return home, nil },
+			RootsTimeout: 2 * time.Second,
+		})
+		RegisterMCPTool(srv, MCPOptions{
+			DataDir: dataDir,
+			Store:   store,
+			Now:     func() time.Time { return now },
+		})
+
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			err := srv.Serve(context.Background(), inR, outW)
+			_ = outW.Close()
+			done <- err
+		}()
+		br := bufio.NewReader(outR)
+
+		// Initialize with roots capability.
+		if _, err := io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"roots":{"listChanged":true}}}}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := br.ReadBytes('\n'); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(inW, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		reqLine, err := br.ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req mcp.Request
+		if err := json.Unmarshal(reqLine, &req); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(inW, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"roots":[{"uri":"file://%s"}]}}`+"\n", string(req.ID), repoDir)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_handoff","arguments":{"action":"write","from_agent":"commandcode","summary":"Handoff from roots","next_step":"Verify"}}}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		callLine, err := br.ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(callLine), "dev-potyra-038a3076ed99") {
+			t.Fatalf("expected handoff resolved to dev-potyra-038a3076ed99, got %s", string(callLine))
+		}
+		_ = inW.Close()
+		if err := <-done; err != nil {
+			t.Fatalf("srv.Serve: %v", err)
+		}
+	})
 }

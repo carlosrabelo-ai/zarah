@@ -11,7 +11,10 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/atomicfile"
 )
 
-const agentPluginsSchemaURL = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+const (
+	agentPluginsSchemaURL    = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+	agentPluginsMCPSchemaURL = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+)
 
 var semverPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
@@ -66,6 +69,21 @@ func commandCodeHookEntries(binPath string) map[string][]any {
 	}
 }
 
+// commandCodeMCPCommand returns a portable command token conforming to the
+// Agent Plugins 1.0.0 mcp.schema.json (bare executable name resolved via PATH
+// or plugin-relative "./..." path; never an absolute path).
+func commandCodeMCPCommand(binPath string) string {
+	trimmed := strings.TrimSpace(binPath)
+	if strings.HasPrefix(trimmed, "./") || IsBareBinaryName(trimmed) {
+		return trimmed
+	}
+	base := filepath.Base(trimmed)
+	if base == "" || base == "." || base == "/" {
+		return "zarah"
+	}
+	return base
+}
+
 func writeCommandCodePluginBundle(root, binPath, version string, dryRun bool) ([]FileChange, error) {
 	manifestBytes, err := encodeJSONObject(map[string]any{
 		"$schema":     agentPluginsSchemaURL,
@@ -76,7 +94,16 @@ func writeCommandCodePluginBundle(root, binPath, version string, dryRun bool) ([
 	if err != nil {
 		return nil, err
 	}
-	mcpBytes, err := mergeJSONMCPServer(nil, binPath)
+	mcpBytes, err := encodeJSONObject(map[string]any{
+		"$schema": agentPluginsMCPSchemaURL,
+		"mcpServers": map[string]any{
+			"zarah": map[string]any{
+				"type":    "stdio",
+				"command": commandCodeMCPCommand(binPath),
+				"args":    []string{"mcp"},
+			},
+		},
+	})
 	if err != nil {
 		return nil, err
 	}

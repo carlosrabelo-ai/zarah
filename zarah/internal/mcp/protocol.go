@@ -51,6 +51,15 @@ type Response struct {
 	Error   *RPCError       `json:"error,omitempty"`
 }
 
+// ClientResponse represents a parsed JSON-RPC 2.0 response frame sent by the client
+// (for example, in reply to a server-initiated roots/list request).
+type ClientResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
+}
+
 func normalizeID(id json.RawMessage) json.RawMessage {
 	trimmed := bytes.TrimSpace(id)
 	if len(trimmed) == 0 {
@@ -159,6 +168,76 @@ func ReadLine(r *bufio.Reader) ([]byte, error) {
 		buf = append(buf, trimmed...)
 		return buf, nil
 	}
+}
+
+// TryParseClientResponse parses line as a JSON-RPC 2.0 response frame from the client.
+// It returns (resp, true) only when line is a valid JSON object with jsonrpc "2.0",
+// no "method" field, a non-empty "id", and either "result" or "error".
+func TryParseClientResponse(line []byte) (ClientResponse, bool) {
+	if len(line) > MaxLineBytes {
+		return ClientResponse{}, false
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(line, &obj); err != nil || obj == nil {
+		return ClientResponse{}, false
+	}
+	if _, hasMethod := obj["method"]; hasMethod {
+		return ClientResponse{}, false
+	}
+	rawVersion, hasVersion := obj["jsonrpc"]
+	if !hasVersion {
+		return ClientResponse{}, false
+	}
+	var version string
+	if err := json.Unmarshal(rawVersion, &version); err != nil || version != "2.0" {
+		return ClientResponse{}, false
+	}
+	rawID, hasID := obj["id"]
+	if !hasID {
+		return ClientResponse{}, false
+	}
+	trimmedID := bytes.TrimSpace(rawID)
+	if len(trimmedID) == 0 {
+		return ClientResponse{}, false
+	}
+	rawResult, hasResult := obj["result"]
+	rawError, hasError := obj["error"]
+	if !hasResult && !hasError {
+		return ClientResponse{}, false
+	}
+
+	resp := ClientResponse{
+		JSONRPC: "2.0",
+		ID:      append(json.RawMessage(nil), trimmedID...),
+	}
+	if hasResult {
+		resp.Result = append(json.RawMessage(nil), bytes.TrimSpace(rawResult)...)
+	}
+	if hasError && len(bytes.TrimSpace(rawError)) > 0 && !bytes.Equal(bytes.TrimSpace(rawError), []byte("null")) {
+		var rpcErr RPCError
+		if err := json.Unmarshal(rawError, &rpcErr); err != nil {
+			return ClientResponse{}, false
+		}
+		resp.Error = &rpcErr
+	}
+	return resp, true
+}
+
+// WriteRequest writes a server-initiated JSON-RPC 2.0 request as a single compact
+// JSON line terminated by '\n'.
+func WriteRequest(w io.Writer, req Request) error {
+	if req.JSONRPC == "" {
+		req.JSONRPC = "2.0"
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		return fmt.Errorf("marshal json-rpc request: %w", err)
+	}
+	data = append(data, '\n')
+	if _, err := w.Write(data); err != nil {
+		return fmt.Errorf("write json-rpc request: %w", err)
+	}
+	return nil
 }
 
 // WriteResponse writes resp as a single compact JSON line terminated by '\n'.

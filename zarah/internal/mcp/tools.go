@@ -25,11 +25,16 @@ type Options struct {
 	Version        string
 	DataDir        string
 	DefaultProject string
+	DefaultRepoID  string
 	MachineID      string
 	Store          *memory.Store
 	Index          *index.Index // optional; auto-opened from DataDir if nil
 	OnAppend       OnAppendFunc // optional; wired for offline spool enqueue
 	Stderr         io.Writer
+	Getwd          func() (string, error)
+	Getenv         func(string) string
+	UserHomeDir    func() (string, error)
+	RootsTimeout   time.Duration
 }
 
 // ToolDefinition describes an MCP tool exposed via tools/list.
@@ -68,9 +73,10 @@ type ToolCallParams struct {
 }
 
 type toolRegistry struct {
-	opts  Options
-	defs  []ToolDefinition
-	funcs map[string]ToolHandler
+	opts          Options
+	defs          []ToolDefinition
+	funcs         map[string]ToolHandler
+	rootsProvider func(ctx context.Context) []string
 }
 
 func newToolRegistry(opts Options) *toolRegistry {
@@ -79,6 +85,18 @@ func newToolRegistry(opts Options) *toolRegistry {
 	}
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
+	}
+	if opts.Getwd == nil {
+		opts.Getwd = os.Getwd
+	}
+	if opts.Getenv == nil {
+		opts.Getenv = os.Getenv
+	}
+	if opts.UserHomeDir == nil {
+		opts.UserHomeDir = os.UserHomeDir
+	}
+	if opts.RootsTimeout <= 0 {
+		opts.RootsTimeout = 1500 * time.Millisecond
 	}
 	r := &toolRegistry{
 		opts:  opts,
@@ -179,34 +197,6 @@ func decodeStrictArgs(raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func (r *toolRegistry) resolveScope(projectPath, repoIDFlag string, useGlobal bool) (string, string, bool, error) {
-	if useGlobal && repoIDFlag != "" && repoIDFlag != projectid.GlobalRepoID {
-		return "", "", true, fmt.Errorf("cannot combine global=true with repo_id %q", repoIDFlag)
-	}
-	if useGlobal {
-		return projectid.GlobalRepoID, "", false, nil
-	}
-	if repoIDFlag != "" {
-		if !projectid.IsValidRepoID(repoIDFlag) {
-			return "", "", true, fmt.Errorf("invalid repo_id %q", repoIDFlag)
-		}
-		return repoIDFlag, "", false, nil
-	}
-	dir := projectPath
-	if dir == "" {
-		dir = r.opts.DefaultProject
-	}
-	id, err := projectid.Resolve(dir, r.opts.DataDir)
-	if err != nil {
-		var invErr *projectid.InvalidZarahIDError
-		if errors.As(err, &invErr) {
-			return "", "", true, err
-		}
-		return "", "", false, err
-	}
-	return id.RepoID, id.RemoteURL, false, nil
-}
-
 func (r *toolRegistry) openIndex(ctx context.Context) (*index.Index, func(), error) {
 	if r.opts.Index != nil {
 		if r.opts.Index.NeedsRebuild() {
@@ -246,18 +236,19 @@ type getStateOutput struct {
 	GlobalTokenEstimate int    `json:"global_token_estimate,omitempty"`
 }
 
-func (r *toolRegistry) handleGetState(_ context.Context, rawArgs json.RawMessage) (any, bool, error) {
+func (r *toolRegistry) handleGetState(ctx context.Context, rawArgs json.RawMessage) (any, bool, error) {
 	var args getStateArgs
 	if err := decodeStrictArgs(rawArgs, &args); err != nil {
 		return err.Error(), true, nil
 	}
-	repoID, _, isValErr, err := r.resolveScope(args.ProjectPath, args.RepoID, false)
+	scope, isValErr, err := r.resolveScope(ctx, args.ProjectPath, args.RepoID, false)
 	if err != nil {
 		if isValErr {
 			return err.Error(), true, nil
 		}
 		return nil, false, err
 	}
+	repoID := scope.RepoID
 
 	out := getStateOutput{RepoID: repoID}
 	raw, err := os.ReadFile(r.opts.Store.StatePath(repoID))
@@ -320,13 +311,14 @@ func (r *toolRegistry) handleAppend(ctx context.Context, rawArgs json.RawMessage
 	if err := decodeStrictArgs(rawArgs, &args); err != nil {
 		return err.Error(), true, nil
 	}
-	repoID, remoteURL, isValErr, err := r.resolveScope(args.ProjectPath, args.RepoID, args.Global)
+	scope, isValErr, err := r.resolveScope(ctx, args.ProjectPath, args.RepoID, args.Global)
 	if err != nil {
 		if isValErr {
 			return err.Error(), true, nil
 		}
 		return nil, false, err
 	}
+	repoID, remoteURL := scope.RepoID, scope.RemoteURL
 
 	expiresAt, err := memory.ParseExpiration(args.ExpiresAt, time.Now().UTC())
 	if err != nil {
@@ -433,15 +425,14 @@ func (r *toolRegistry) handleSearch(ctx context.Context, rawArgs json.RawMessage
 
 	repoID := ""
 	if !args.AllProjects {
-		var isValErr bool
-		var err error
-		repoID, _, isValErr, err = r.resolveScope(args.ProjectPath, args.RepoID, false)
+		scope, isValErr, err := r.resolveScope(ctx, args.ProjectPath, args.RepoID, false)
 		if err != nil {
 			if isValErr {
 				return err.Error(), true, nil
 			}
 			return nil, false, err
 		}
+		repoID = scope.RepoID
 	}
 
 	idx, closeFn, err := r.openIndex(ctx)
@@ -499,13 +490,14 @@ func (r *toolRegistry) handleForget(ctx context.Context, rawArgs json.RawMessage
 	if _, err := uuidv7.Parse(eventID); err != nil {
 		return err.Error(), true, nil
 	}
-	repoID, remoteURL, isValErr, err := r.resolveScope(args.ProjectPath, args.RepoID, args.Global)
+	scope, isValErr, err := r.resolveScope(ctx, args.ProjectPath, args.RepoID, args.Global)
 	if err != nil {
 		if isValErr {
 			return err.Error(), true, nil
 		}
 		return nil, false, err
 	}
+	repoID, remoteURL := scope.RepoID, scope.RemoteURL
 
 	res, err := r.opts.Store.Append(memory.AppendRequest{
 		RepoID:     repoID,

@@ -1,19 +1,76 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/plugins"
 )
 
+var isInteractiveInput = func(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
+}
+
+func promptBinaryPath(stdin io.Reader, stderr io.Writer, homeDir string) (string, error) {
+	candidates := plugins.DiscoverBinaryCandidates(homeDir)
+	options := make([]string, 0, len(candidates)+1)
+	options = append(options, candidates...)
+	options = append(options, "zarah")
+
+	defaultBin := options[0]
+	fmt.Fprintln(stderr, "Select zarah executable for plugin configuration:")
+	for i, opt := range options {
+		label := opt
+		if i == len(options)-1 && opt == "zarah" {
+			label = "zarah (resolve via PATH)"
+		}
+		if i == 0 {
+			fmt.Fprintf(stderr, "  %d) %s (default)\n", i+1, label)
+		} else {
+			fmt.Fprintf(stderr, "  %d) %s\n", i+1, label)
+		}
+	}
+	fmt.Fprintf(stderr, "Enter number, path, or \"zarah\" [%s]: ", defaultBin)
+
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read binary selection: %w", err)
+	}
+	input := strings.TrimSpace(line)
+	if input == "" {
+		return defaultBin, nil
+	}
+	if idx, convErr := strconv.Atoi(input); convErr == nil && idx >= 1 && idx <= len(options) {
+		return options[idx-1], nil
+	}
+	resolved, resErr := plugins.ResolveBinaryPath(input)
+	if resErr != nil {
+		return "", resErr
+	}
+	if !plugins.IsBareBinaryName(resolved) && !plugins.IsExecutableFile(resolved) {
+		fmt.Fprintf(stderr, "zarah plugin: warning: %s does not exist or is not executable\n", resolved)
+	}
+	return resolved, nil
+}
+
 func printPluginUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  zarah plugin list [--scope <user|workspace>] [--project <dir>] [--json]")
-	fmt.Fprintln(w, "  zarah plugin install <tool|all> [--scope <user|workspace>] [--project <dir>] [--bin <path>] [--force-all] [--dry-run] [--json]")
+	fmt.Fprintln(w, "  zarah plugin install <tool|all> [--scope <user|workspace>] [--project <dir>] [--bin <path>] [--yes] [--force-all] [--dry-run] [--json]")
 	fmt.Fprintln(w, "  zarah plugin uninstall <tool|all> [--scope <user|workspace>] [--project <dir>] [--dry-run] [--json]")
 	fmt.Fprintln(w, "  zarah plugin export --tool <tool> --out <dir> [--bin <path>] [--json]")
 }
@@ -33,7 +90,7 @@ func printReports(stdout io.Writer, reports []plugins.InstallReport) {
 	}
 }
 
-func runPlugin(_ GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
+func runPlugin(_ GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	if len(args) == 0 {
 		printPluginUsage(stderr)
 		return exitUsage
@@ -45,7 +102,7 @@ func runPlugin(_ GlobalOptions, args []string, stdout, stderr io.Writer, version
 	case "list":
 		return runPluginList(args[1:], stdout, stderr)
 	case "install":
-		return runPluginInstall(args[1:], stdout, stderr, version)
+		return runPluginInstall(args[1:], stdin, stdout, stderr, version)
 	case "uninstall":
 		return runPluginUninstall(args[1:], stdout, stderr)
 	case "export":
@@ -122,16 +179,17 @@ func resolveTargetArg(leading string, fs *flag.FlagSet) (string, error) {
 	return fs.Arg(0), nil
 }
 
-func runPluginInstall(args []string, stdout, stderr io.Writer, version string) int {
+func runPluginInstall(args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	leading, flagArgs := splitLeadingTarget(args)
 	var scopeRaw, projectDir, binPath string
-	var forceAll, dryRun, asJSON bool
+	var assumeYes, forceAll, dryRun, asJSON bool
 
 	fs := flag.NewFlagSet("plugin install", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&scopeRaw, "scope", "user", "target scope (user|workspace)")
 	fs.StringVar(&projectDir, "project", "", "project directory (for workspace scope)")
-	fs.StringVar(&binPath, "bin", "", "explicit path to zarah binary")
+	fs.StringVar(&binPath, "bin", "", "explicit path to zarah binary (or \"zarah\" for PATH)")
+	fs.BoolVar(&assumeYes, "yes", false, "accept detected zarah binary without prompting")
 	fs.BoolVar(&forceAll, "force-all", false, "install for all 6 tools regardless of detection")
 	fs.BoolVar(&dryRun, "dry-run", false, "show planned changes without modifying disk")
 	fs.BoolVar(&asJSON, "json", false, "output report as JSON")
@@ -154,6 +212,16 @@ func runPluginInstall(args []string, stdout, stderr io.Writer, version string) i
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah plugin: %v\n", err)
 		return exitUsage
+	}
+
+	if strings.TrimSpace(binPath) == "" && !assumeYes && !asJSON && isInteractiveInput(stdin) {
+		homeDir, _ := os.UserHomeDir()
+		selected, promptErr := promptBinaryPath(stdin, stderr, homeDir)
+		if promptErr != nil {
+			fmt.Fprintf(stderr, "zarah plugin: %v\n", promptErr)
+			return exitRuntime
+		}
+		binPath = selected
 	}
 
 	opts := plugins.InstallOptions{
@@ -183,6 +251,18 @@ func runPluginInstall(args []string, stdout, stderr io.Writer, version string) i
 	if err != nil {
 		fmt.Fprintf(stderr, "zarah plugin: %v\n", err)
 		return exitRuntime
+	}
+
+	if !asJSON {
+		if resolvedBin, resErr := plugins.ResolveBinaryPath(opts.BinPath); resErr == nil &&
+			!plugins.IsBareBinaryName(resolvedBin) && !plugins.BinaryOnPath("zarah") {
+			for _, rep := range reports {
+				if rep.Tool == plugins.ToolCommandCode && rep.Scope == plugins.ScopeUser {
+					fmt.Fprintf(stderr, "zarah plugin: warning: Command Code mcp.json uses \"zarah\" per Agent Plugins 1.0.0; ensure %s is reachable on PATH\n", resolvedBin)
+					break
+				}
+			}
+		}
 	}
 
 	if asJSON {

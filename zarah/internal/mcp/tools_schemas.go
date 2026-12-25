@@ -8,7 +8,7 @@ var schemaGetState = json.RawMessage(`{
   "properties": {
     "project_path": {
       "type": "string",
-      "description": "Absolute or relative path inside the target repository. Defaults to server working directory."
+      "description": "Absolute or relative path inside the target repository. Recommended when the MCP host runs outside the workspace; auto-resolved from MCP roots, workspace env, or validated CWD."
     },
     "repo_id": {
       "type": "string",
@@ -49,7 +49,10 @@ var schemaAppend = json.RawMessage(`{
       "type": "string",
       "description": "Optional expiration (YYYY-MM-DD, <N>d, or RFC3339 UTC timestamp)."
     },
-    "project_path": { "type": "string" },
+    "project_path": {
+      "type": "string",
+      "description": "Absolute or relative path inside the target repository. Recommended when the MCP host runs outside the workspace; auto-resolved from MCP roots, workspace env, or validated CWD."
+    },
     "repo_id": { "type": "string" },
     "global": {
       "type": "boolean",
@@ -65,7 +68,10 @@ var schemaSearch = json.RawMessage(`{
   "required": ["query"],
   "properties": {
     "query": { "type": "string", "minLength": 1 },
-    "project_path": { "type": "string" },
+    "project_path": {
+      "type": "string",
+      "description": "Absolute or relative path inside the target repository. Recommended when the MCP host runs outside the workspace; auto-resolved from MCP roots, workspace env, or validated CWD."
+    },
     "repo_id": { "type": "string" },
     "all_projects": { "type": "boolean", "default": false },
     "types": {
@@ -109,7 +115,10 @@ var schemaForget = json.RawMessage(`{
       "maxLength": 1024,
       "description": "Optional retraction reason stored in the daily log."
     },
-    "project_path": { "type": "string" },
+    "project_path": {
+      "type": "string",
+      "description": "Absolute or relative path inside the target repository. Recommended when the MCP host runs outside the workspace; auto-resolved from MCP roots, workspace env, or validated CWD."
+    },
     "repo_id": { "type": "string" },
     "global": {
       "type": "boolean",

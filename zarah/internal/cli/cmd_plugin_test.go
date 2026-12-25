@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,4 +155,101 @@ func TestPluginCommandValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginInstallInteractiveBinaryPrompt(t *testing.T) {
+	origInteractive := isInteractiveInput
+	isInteractiveInput = func(io.Reader) bool { return true }
+	t.Cleanup(func() { isInteractiveInput = origInteractive })
+
+	t.Run("empty enter uses default detected candidate", func(t *testing.T) {
+		tmpHome := t.TempDir()
+		t.Setenv("HOME", tmpHome)
+		localBin := filepath.Join(tmpHome, ".local", "bin", "zarah")
+		if err := os.MkdirAll(filepath.Dir(localBin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(localBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		var out, errBuf bytes.Buffer
+		rc := Run([]string{"plugin", "install", "antigravity"}, strings.NewReader("\n"), &out, &errBuf, "0.5.0")
+		if rc != 0 {
+			t.Fatalf("install failed: code=%d err=%q", rc, errBuf.String())
+		}
+		if !strings.Contains(errBuf.String(), "Select zarah executable for plugin configuration:") {
+			t.Fatalf("expected interactive prompt on stderr, got %q", errBuf.String())
+		}
+		wantDefault := plugins.DiscoverBinaryCandidates(tmpHome)[0]
+		mcpRaw, err := os.ReadFile(filepath.Join(tmpHome, ".gemini", "config", "plugins", "zarah", "mcp_config.json"))
+		if err != nil || !strings.Contains(string(mcpRaw), `"`+wantDefault+`"`) {
+			t.Fatalf("expected default candidate %q in mcp_config.json, got err=%v body=%s", wantDefault, err, string(mcpRaw))
+		}
+	})
+
+	t.Run("selecting PATH option writes bare zarah", func(t *testing.T) {
+		tmpHome := t.TempDir()
+		t.Setenv("HOME", tmpHome)
+		cands := plugins.DiscoverBinaryCandidates(tmpHome)
+		pathOption := fmt.Sprintf("%d\n", len(cands)+1)
+
+		var out, errBuf bytes.Buffer
+		rc := Run([]string{"plugin", "install", "antigravity"}, strings.NewReader(pathOption), &out, &errBuf, "0.5.0")
+		if rc != 0 {
+			t.Fatalf("install failed: code=%d err=%q", rc, errBuf.String())
+		}
+		mcpRaw, err := os.ReadFile(filepath.Join(tmpHome, ".gemini", "config", "plugins", "zarah", "mcp_config.json"))
+		if err != nil || !strings.Contains(string(mcpRaw), `"command": "zarah"`) {
+			t.Fatalf("expected bare zarah in mcp_config.json, got err=%v body=%s", err, string(mcpRaw))
+		}
+		hooksRaw, err := os.ReadFile(filepath.Join(tmpHome, ".gemini", "config", "plugins", "zarah", "hooks.json"))
+		if err != nil || !strings.Contains(string(hooksRaw), `"zarah hook session-start`) {
+			t.Fatalf("expected bare zarah in hooks.json, got err=%v body=%s", err, string(hooksRaw))
+		}
+	})
+
+	t.Run("custom tilde path expands and warns when missing", func(t *testing.T) {
+		tmpHome := t.TempDir()
+		t.Setenv("HOME", tmpHome)
+		wantPath := filepath.Join(tmpHome, "custom", "zarah")
+
+		var out, errBuf bytes.Buffer
+		rc := Run([]string{"plugin", "install", "antigravity"}, strings.NewReader("~/custom/zarah\n"), &out, &errBuf, "0.5.0")
+		if rc != 0 {
+			t.Fatalf("install failed: code=%d err=%q", rc, errBuf.String())
+		}
+		if !strings.Contains(errBuf.String(), "warning:") || !strings.Contains(errBuf.String(), wantPath) {
+			t.Fatalf("expected warning for non-existent binary on stderr, got %q", errBuf.String())
+		}
+		mcpRaw, err := os.ReadFile(filepath.Join(tmpHome, ".gemini", "config", "plugins", "zarah", "mcp_config.json"))
+		if err != nil || !strings.Contains(string(mcpRaw), `"`+wantPath+`"`) {
+			t.Fatalf("expected expanded path %q in mcp_config.json, got err=%v body=%s", wantPath, err, string(mcpRaw))
+		}
+	})
+
+	t.Run("yes, bin, and json flags skip prompt", func(t *testing.T) {
+		cases := []struct {
+			name string
+			args []string
+		}{
+			{name: "yes flag", args: []string{"plugin", "install", "antigravity", "--yes"}},
+			{name: "bin flag", args: []string{"plugin", "install", "antigravity", "--bin", "/opt/zarah"}},
+			{name: "json flag", args: []string{"plugin", "install", "antigravity", "--json"}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				tmpHome := t.TempDir()
+				t.Setenv("HOME", tmpHome)
+				var out, errBuf bytes.Buffer
+				rc := Run(tc.args, strings.NewReader("invalid-input\n"), &out, &errBuf, "0.5.0")
+				if rc != 0 {
+					t.Fatalf("%s failed: code=%d err=%q", tc.name, rc, errBuf.String())
+				}
+				if strings.Contains(errBuf.String(), "Select zarah executable") {
+					t.Fatalf("%s should have skipped prompt, stderr=%q", tc.name, errBuf.String())
+				}
+			})
+		}
+	})
 }

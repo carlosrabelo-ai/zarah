@@ -33,6 +33,8 @@ zarah plugin uninstall cursor
 
 Os escopos suportados são `--scope user` (padrão) e `--scope workspace` quando aplicável.
 
+Em um terminal interativo sem `--bin`, `zarah plugin install` lista os executáveis `zarah` detectados (`PATH`, `/usr/local/bin/zarah`, `~/.local/bin/zarah`, `/usr/bin/zarah` e o binário em execução) além de `"zarah"` (resolvido via `PATH`) e pede para confirmar ou informar um caminho customizado. Passe `--bin <path|zarah>`, `--yes` ou `--json` para pular o prompt em scripts e CI.
+
 ## Referência de Configuração Manual
 
 ### Antigravity
@@ -206,7 +208,22 @@ No escopo de usuário é instalado um bundle Agent Plugins 1.0.0 em `~/.commandc
 }
 ```
 
-Mescle os hooks em `~/.commandcode/settings.json` (ou `<project>/.commandcode/settings.json`) usando `SessionStart` e `Stop` com `"timeout": 5` e `--format claude`. No escopo de workspace, `mcpServers.zarah` é mesclado em `<project>/.mcp.json` e a skill é gravada em `<project>/.commandcode/skills/zarah-memory/SKILL.md`.
+O `mcp.json` incluído segue o esquema MCP Agent Plugins 1.0.0 (`command` usa `"zarah"` resolvido via `PATH` porque o Agent Plugins 1.0.0 proíbe caminhos absolutos, e `cwd` é omitido intencionalmente porque manifestos portáteis de plugin restringem `cwd` a `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`):
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "zarah": {
+      "type": "stdio",
+      "command": "zarah",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Mescle os hooks em `~/.commandcode/settings.json` (ou `<project>/.commandcode/settings.json`) usando `SessionStart` e `Stop` com `"timeout": 5` e `--format claude`. Os hooks e todos os demais plugins (além do `<project>/.mcp.json` de workspace no Command Code) usam o executável selecionado via `--bin`, pelo prompt interativo ou por detecção automática. No escopo de workspace, `mcpServers.zarah` é mesclado em `<project>/.mcp.json` e a skill é gravada em `<project>/.commandcode/skills/zarah-memory/SKILL.md`.
 
 ## Ferramentas MCP
 
@@ -268,6 +285,19 @@ zarah handoff clear
 ### Pureza do stdout no MCP
 
 O `zarah mcp` reserva o `stdout` estritamente para frames JSON-RPC 2.0 delimitados por nova linha. Diagnósticos e avisos são sempre enviados para `stderr`. Nunca encapsule `zarah mcp` em um script shell que imprima banners ou logs no `stdout`.
+
+### Resolução de Workspace no MCP
+
+Quando uma chamada de ferramenta omite `project_path` e `repo_id` (e `global` / `all_projects` são falsos), o `zarah mcp` resolve o repositório alvo em ordem estrita:
+
+1. Argumentos explícitos `project_path` ou `repo_id` (um `project_path` explícito apontando para um diretório de plugin do zarah é recusado).
+2. Padrões de inicialização do servidor (`zarah mcp --repo-id <id>` ou `zarah mcp --project <dir>`).
+3. MCP Client Roots (`roots/list` quando o cliente anuncia `capabilities.roots`, atualizado em `notifications/roots/list_changed`, ou `initialize.params` `workspaceFolders`/`rootUri`/`rootPath`). Múltiplos roots apontando para repositórios distintos retornam erro explícito `isError: true` de ambiguidade.
+4. Variáveis de ambiente de workspace (`ZARAH_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, `COMMANDCODE_WORKSPACE`, `COMMANDCODE_PROJECT_DIR`, `WORKSPACE_FOLDER`, `CURSOR_WORKSPACE_DIR`, `GEMINI_WORKSPACE_DIR`, `ANTIGRAVITY_WORKSPACE`, `INIT_CWD`).
+5. CWD validado do processo (recusado se for diretório de instalação de plugin do zarah, estiver dentro de `data_dir`, for `$HOME`, `/`, diretório temporário do sistema, ou não tiver âncora `.git`/`.zarah-id`).
+6. Fallback para `PWD` herdado (validado com as mesmas verificações de âncora e segurança do CWD, para hosts que executam `chdir` para `${PLUGIN_ROOT}`).
+
+Se nenhuma dessas etapas identificar um repositório único, a ferramenta retorna `isError: true` pedindo explicitamente `project_path` ou `repo_id`, em vez de gravar silenciosamente no diretório do plugin.
 
 ### Retenção do spool offline
 

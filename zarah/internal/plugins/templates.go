@@ -20,6 +20,7 @@ Use zarah MCP tools to maintain concise, file-first project memory across sessio
   - ` + "`DEAD_END`" + `: Approach that failed and should not be retried.
   - Include concise ` + "`tags`" + ` (up to 8 lowercase identifiers) and use ` + "`supersedes`" + ` (UUIDv7) when replacing an active item.
 - ` + "`memory_handoff`" + `: Write, read, or clear the bounded single-slot ` + "`handoff.md`" + ` snapshot (` + "`action`" + `: ` + "`write`" + `, ` + "`read`" + `, or ` + "`clear`" + `) when switching between coding agents.
+- If an MCP tool reports that the target repository cannot be determined or is ambiguous (for example when the MCP host launches from a plugin directory without workspace roots), retry passing ` + "`project_path`" + ` set to the current repository root.
 
 ## Cross-Project Scope (` + "`_global`" + `)
 
@@ -53,6 +54,7 @@ description: Use zarah MCP tools to load compacted project memory, search past d
   - ` + "`supersedes`" + `: optional UUIDv7 when updating an active item
   - ` + "`global: true`" + `: only for cross-project developer preferences stored under ` + "`_global`" + `
 - Call ` + "`memory_handoff`" + ` (` + "`action: \"write\" | \"read\" | \"clear\"`" + `) when pausing or switching agents to pass a bounded ` + "`handoff.md`" + ` snapshot.
+- If an MCP tool reports that the target repository cannot be determined or is ambiguous, pass ` + "`project_path`" + ` with the current repository path.
 
 ## 3. Privacy Boundary
 

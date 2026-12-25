@@ -13,19 +13,21 @@ import (
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/mcp"
+	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
 )
 
 func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
-	var projectDir, dataDirFlag string
+	var projectDir, repoIDFlag, dataDirFlag string
 
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&projectDir, "project", "", "default project directory (defaults to CWD)")
+	fs.StringVar(&repoIDFlag, "repo-id", "", "default repository ID override")
 	fs.StringVar(&dataDirFlag, "data-dir", "", "override data directory")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah mcp [--project <dir>] [--data-dir <dir>]")
+			fmt.Fprintln(stdout, "Usage: zarah mcp [--project <dir>] [--repo-id <id>] [--data-dir <dir>]")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)
@@ -33,6 +35,14 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintf(stderr, "zarah mcp: unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+	if projectDir != "" && repoIDFlag != "" {
+		fmt.Fprintln(stderr, "zarah mcp: cannot combine --project with --repo-id")
+		return exitUsage
+	}
+	if repoIDFlag != "" && !projectid.IsValidRepoID(repoIDFlag) {
+		fmt.Fprintf(stderr, "zarah mcp: invalid --repo-id %q\n", repoIDFlag)
 		return exitUsage
 	}
 	if dataDirFlag != "" {
@@ -65,6 +75,7 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 		Version:        version,
 		DataDir:        cfg.DataDir,
 		DefaultProject: projectDir,
+		DefaultRepoID:  repoIDFlag,
 		MachineID:      cfg.MachineID,
 		Store:          store,
 		Index:          idx,
