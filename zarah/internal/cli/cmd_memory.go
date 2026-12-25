@@ -388,3 +388,92 @@ func runForget(global GlobalOptions, args []string, stdout, stderr io.Writer) in
 	fmt.Fprintf(stdout, "retracted %s via %s (rev=%d, tokens=%d)\n", eventID, res.Event.ID.String(), res.Revision, res.Compaction.TokenEstimate)
 	return exitOK
 }
+
+func runHistory(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
+	leading, rest := splitLeadingTarget(args)
+	var projectDir, repoIDFlag string
+	var globalFlag, asJSON bool
+
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&projectDir, "project", "", "project directory (defaults to CWD)")
+	fs.StringVar(&repoIDFlag, "repo-id", "", "explicit repo ID")
+	fs.BoolVar(&globalFlag, "global", false, "inspect global cross-project state (_global)")
+	fs.BoolVar(&asJSON, "json", false, "output history chain as JSON")
+
+	if err := fs.Parse(rest); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: zarah history <event-id> [--project <dir>] [--repo-id <id>] [--global] [--json]")
+			return exitOK
+		}
+		fmt.Fprintf(stderr, "zarah history: %v\n", err)
+		return exitUsage
+	}
+
+	var eventID string
+	if leading != "" {
+		if fs.NArg() != 0 {
+			fmt.Fprintf(stderr, "zarah history: unexpected argument %q\n", fs.Arg(0))
+			return exitUsage
+		}
+		eventID = leading
+	} else {
+		if fs.NArg() != 1 {
+			fmt.Fprintln(stderr, "zarah history: expected exactly one <event-id> argument")
+			return exitUsage
+		}
+		eventID = fs.Arg(0)
+	}
+
+	if _, err := uuidv7.Parse(eventID); err != nil {
+		fmt.Fprintf(stderr, "zarah history: %v\n", err)
+		return exitUsage
+	}
+
+	cfg, err := loadConfig(global)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah history: %v\n", err)
+		return exitUsage
+	}
+
+	repoID, _, code, err := resolveRepoScope(projectDir, repoIDFlag, globalFlag, cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah history: %v\n", err)
+		return code
+	}
+
+	chain, err := newStoreFromConfig(cfg).EventHistory(repoID, eventID)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah history: %v\n", err)
+		var valErr *memory.ValidationError
+		if errors.As(err, &valErr) {
+			return exitUsage
+		}
+		return exitRuntime
+	}
+
+	if asJSON {
+		if err := writeIndentedJSON(stdout, chain); err != nil {
+			fmt.Fprintf(stderr, "zarah history: encode json: %v\n", err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	fmt.Fprintf(stdout, "History for %s (%s, %d event(s)):\n", chain.Target, chain.RepoID, len(chain.Nodes))
+	for _, node := range chain.Nodes {
+		extra := ""
+		if node.Event.Supersedes != "" {
+			extra = " supersedes=" + node.Event.Supersedes
+		}
+		fmt.Fprintf(stdout, "- [%s] [%s] [%s] %s%s: %s\n",
+			node.Event.Timestamp.UTC().Format(time.RFC3339),
+			node.Event.Type,
+			node.Status,
+			node.Event.ID.String(),
+			extra,
+			node.Event.Content,
+		)
+	}
+	return exitOK
+}

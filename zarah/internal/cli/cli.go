@@ -54,6 +54,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  state      Print project memory state")
 	fmt.Fprintln(w, "  append     Append a typed memory event")
 	fmt.Fprintln(w, "  forget     Retract an active memory event by UUIDv7")
+	fmt.Fprintln(w, "  history    Show supersession and retraction history for an event")
 	fmt.Fprintln(w, "  reindex    Rebuild or sync the SQLite FTS5 index")
 	fmt.Fprintln(w, "  search     Search project memory with BM25 ranking")
 	fmt.Fprintln(w, "  mcp        Run the MCP stdio server")
@@ -126,6 +127,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return runAppend(opts, rest[1:], stdin, stdout, stderr)
 	case "forget":
 		return runForget(opts, rest[1:], stdout, stderr)
+	case "history":
+		return runHistory(opts, rest[1:], stdout, stderr)
 	case "reindex":
 		return runReindex(opts, rest[1:], stdout, stderr)
 	case "search":
