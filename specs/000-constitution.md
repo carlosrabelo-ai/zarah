@@ -73,7 +73,8 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `go.mod` | Go module definition (`module github.com/carlosrabelo/zarah`, `go 1.24`) |
 | `go.sum` | Go dependency checksums |
 | `Makefile` | Single root build orchestrator and contributor entry point |
-| `.make/` | Executable bash scripts (`build.sh`, `build-linux.sh`, `test.sh`, `clean.sh`, `install.sh`, `uninstall.sh`, `package.sh`, `install-system.sh`, `uninstall-system.sh`, `deploy.sh`) |
+| `.make/` | Executable bash scripts (`build.sh`, `build-linux.sh`, `test.sh`, `check-coverage.sh`, `clean.sh`, `install.sh`, `uninstall.sh`, `package.sh`, `install-system.sh`, `uninstall-system.sh`, `deploy.sh`) |
+| `.github/workflows/ci.yml` | GitHub Actions CI workflow (quality, race tests, core ≥ 80% coverage, and `.deb` packaging checks) |
 | `.gitignore` | Canonical bannered ignore file (`SECRETS`, `GO`, `EDITORS`, `OS`), no AI/agent ignores |
 | `target/` | Compiled output (`target/debug/zarah`, `target/release/zarah`), git-ignored |
 | `dist/` | Debian packages (`dist/zarah_<version>_<arch>.deb`, `dist/zarah-server_<version>_<arch>.deb`), git-ignored |
@@ -96,7 +97,7 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `zarah/internal/web/` | Optional embedded read-only Web console (`zarah serve --web`, `embed.FS` + `html/template`) |
 | `zarah/internal/atomicfile/` | Leaf stdlib-only atomic file writer (`Write`, `WritePreservingMode`, directory fsync) |
 | `zarah/internal/plugins/` | Agent plugin/extension bundles and non-destructive tool installers for Antigravity, Claude Code, Gemini CLI, Codex CLI, and Cursor |
-| `specs/` | Architectural specifications governing the project (`000`..`015`) |
+| `specs/` | Architectural specifications governing the project (`000`..`022`) |
 | `LICENSE` | MIT License (required from the first commit / `001`) |
 | `README.md` | English overview (bootstrap stub in `001`; full depth in `014`) |
 | `README-PT.md` | Brazilian Portuguese overview (bootstrap stub in `001`; full depth in `014`) |
@@ -191,6 +192,12 @@ Module root is the repository root (`go.mod` at root). All Go source lives insid
 | `zarah sync` | `011` | Drain offline spool and pull remote state/events/handoff over HTTP/REST |
 | `zarah spool status` | `011` | Inspect pending, corrupt, and rejected spool entries |
 | `zarah serve` | `012` | Run the central HTTP/REST sync server with Bearer auth and Git auto-commit (`--web` from `013`) |
+| `zarah ui` | `013` | Open or print the `/zarah/` Web console URL |
+| `zarah doctor` | `017` | Run read-only diagnostics across config, index, spool, plugins, and sync server |
+| `zarah projects <list\|rm>` | `017` | List locally stored projects or safely remove a project directory and reindex |
+| `zarah forget` | `019` | Append a `RETRACT` tombstone to logically remove an active memory event |
+| `zarah history` | `020` | Print the supersession and retraction history chain for an event |
+| `zarah init` | `021` | Generate a minimal `0600` workstation `config.yaml` with optional server verification |
 
 ## Specs are the definition
 
