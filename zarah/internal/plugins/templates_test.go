@@ -70,5 +70,11 @@ func TestPluginTemplatesIncludeMemoryHandoff(t *testing.T) {
 		if !strings.Contains(body, "memory_handoff") {
 			t.Errorf("%s template missing memory_handoff", name)
 		}
+		if !strings.Contains(body, "memory_forget") {
+			t.Errorf("%s template missing memory_forget", name)
+		}
+		if !strings.Contains(body, "without waiting") {
+			t.Errorf("%s template missing proactive recording trigger phrasing", name)
+		}
 	}
 }

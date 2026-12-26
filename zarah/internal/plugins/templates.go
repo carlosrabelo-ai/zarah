@@ -19,8 +19,20 @@ Use zarah MCP tools to maintain concise, file-first project memory across sessio
   - ` + "`NEXT`" + `: Concrete next step for the upcoming session.
   - ` + "`DEAD_END`" + `: Approach that failed and should not be retried.
   - Include concise ` + "`tags`" + ` (up to 8 lowercase identifiers) and use ` + "`supersedes`" + ` (UUIDv7) when replacing an active item.
+- ` + "`memory_forget`" + `: Append a ` + "`RETRACT`" + ` tombstone to remove an obsolete or resolved active item.
 - ` + "`memory_handoff`" + `: Write, read, or clear the bounded single-slot ` + "`handoff.md`" + ` snapshot (` + "`action`" + `: ` + "`write`" + `, ` + "`read`" + `, or ` + "`clear`" + `) when switching between coding agents.
 - If an MCP tool reports that the target repository cannot be determined or is ambiguous (for example when the MCP host launches from a plugin directory without workspace roots), retry passing ` + "`project_path`" + ` set to the current repository root.
+
+## Mandatory Recording Triggers (Proactive — Do Not Wait to Be Asked)
+
+Before finishing any substantive task or session, call ` + "`memory_append`" + ` proactively without waiting for the user to ask whenever any of the following occurred:
+
+- ` + "`DECISION`" + `: A durable architecture, convention, tooling, config, flag, CLI, API, or packaging decision was introduced or changed.
+- ` + "`DEAD_END`" + `: An approach, command, library, or workaround failed in a non-obvious way and should not be retried.
+- ` + "`WIP`" + `: Work is left partially completed or blocked on an external action (use ` + "`supersedes`" + ` when updating it, or ` + "`memory_forget`" + ` once completed).
+- ` + "`NEXT`" + `: A concrete, actionable follow-up step remains for the next session.
+
+Use ` + "`supersedes`" + ` (UUIDv7) when replacing an active item and ` + "`memory_forget`" + ` when retracting an obsolete one. Use ` + "`memory_handoff`" + ` when pausing or switching agents. Do not record trivial edits (pure formatting, typo fixes, or one-off commands with no lasting impact).
 
 ## Cross-Project Scope (` + "`_global`" + `)
 
@@ -45,15 +57,23 @@ description: Use zarah MCP tools to load compacted project memory, search past d
 - Call ` + "`memory_get_state`" + ` (with ` + "`include_global: true`" + ` by default) to read active decisions, current ` + "`WIP`" + `/` + "`NEXT`" + ` items, ` + "`DEAD_END`" + ` notes, and the ` + "`_global`" + ` profile.
 - Call ` + "`memory_search`" + ` with focused keywords when touching unfamiliar modules or before retrying a tricky approach.
 
-## 2. Recording Distilled Memory
+## 2. Recording Distilled Memory (Proactive)
+
+Before finishing any substantive task or session, call ` + "`memory_append`" + ` proactively without waiting for the user to ask whenever a durable change or finding occurred:
 
 - Call ` + "`memory_append`" + ` with:
-  - ` + "`type`" + `: ` + "`DECISION`" + `, ` + "`WIP`" + `, ` + "`NEXT`" + `, or ` + "`DEAD_END`" + `
+  - ` + "`type`" + `:
+    - ` + "`DECISION`" + `: durable architecture, convention, tooling, config, flag, CLI, API, or packaging change
+    - ` + "`DEAD_END`" + `: non-obvious failed approach, command, library, or workaround that should not be retried
+    - ` + "`WIP`" + `: work left partially completed or blocked on an external action
+    - ` + "`NEXT`" + `: concrete follow-up step for the next session
   - ` + "`content`" + `: concise single-fact summary (max 1024 UTF-8 bytes)
   - ` + "`tags`" + `: optional lowercase tags (max 8)
   - ` + "`supersedes`" + `: optional UUIDv7 when updating an active item
   - ` + "`global: true`" + `: only for cross-project developer preferences stored under ` + "`_global`" + `
+- Call ` + "`memory_forget`" + ` to retract obsolete or resolved active items.
 - Call ` + "`memory_handoff`" + ` (` + "`action: \"write\" | \"read\" | \"clear\"`" + `) when pausing or switching agents to pass a bounded ` + "`handoff.md`" + ` snapshot.
+- Skip trivial edits (pure formatting, typo fixes, or one-off commands with no lasting impact).
 - If an MCP tool reports that the target repository cannot be determined or is ambiguous, pass ` + "`project_path`" + ` with the current repository path.
 
 ## 3. Privacy Boundary
