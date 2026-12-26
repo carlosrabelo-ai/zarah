@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/carlosrabelo/zarah/zarah/internal/config"
 	"github.com/carlosrabelo/zarah/zarah/internal/gitrepo"
 	"github.com/carlosrabelo/zarah/zarah/internal/index"
 	"github.com/carlosrabelo/zarah/zarah/internal/server"
@@ -19,7 +20,7 @@ import (
 )
 
 func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
-	var listen, dataDirFlag, tokenEnv string
+	var listen, dataDirFlag, tokenEnv, timezoneFlag string
 	var commitInterval int
 	var noGit, webFlag bool
 
@@ -31,10 +32,11 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 	fs.IntVar(&commitInterval, "commit-interval", 0, "git auto-commit debounce interval in seconds")
 	fs.BoolVar(&noGit, "no-git", false, "disable git auto-commit")
 	fs.BoolVar(&webFlag, "web", false, "enable embedded read-only web console at /zarah/")
+	fs.StringVar(&timezoneFlag, "timezone", "", "display timezone for the web console (IANA name, e.g. America/Sao_Paulo, or Local)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(stdout, "Usage: zarah serve [--listen <host:port>] [--data-dir <dir>] [--token-env <VAR>] [--commit-interval <sec>] [--no-git] [--web]")
+			fmt.Fprintln(stdout, "Usage: zarah serve [--listen <host:port>] [--data-dir <dir>] [--token-env <VAR>] [--commit-interval <sec>] [--no-git] [--web] [--timezone <IANA>]")
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "zarah serve: %v\n", err)
@@ -82,6 +84,16 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 	}
 	if intervalSec < 1 || intervalSec > 3600 {
 		fmt.Fprintf(stderr, "zarah serve: invalid --commit-interval %d: must be between 1 and 3600\n", intervalSec)
+		return exitUsage
+	}
+
+	tzName := strings.TrimSpace(timezoneFlag)
+	if tzName == "" {
+		tzName = cfg.Server.Timezone
+	}
+	webLoc, err := config.LoadLocation(tzName)
+	if err != nil {
+		fmt.Fprintf(stderr, "zarah serve: %v\n", err)
 		return exitUsage
 	}
 
@@ -139,11 +151,12 @@ func runServe(global GlobalOptions, args []string, stdout, stderr io.Writer, ver
 
 	if webFlag || cfg.Server.WebEnabled {
 		webHandler, err := web.NewHandler(web.Options{
-			DataDir: cfg.DataDir,
-			Token:   token,
-			Version: version,
-			Store:   store,
-			Index:   idx,
+			DataDir:  cfg.DataDir,
+			Token:    token,
+			Version:  version,
+			Store:    store,
+			Index:    idx,
+			Location: webLoc,
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "zarah serve: init web console: %v\n", err)

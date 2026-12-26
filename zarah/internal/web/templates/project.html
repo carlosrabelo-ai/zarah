@@ -1,60 +1,143 @@
 {{define "content"}}
-<p><a href="/zarah/">&larr; Projects</a></p>
-<h1 class="mono">{{.RepoID}}</h1>
-<div class="card meta">
-  <span>Revision: <strong>{{.Doc.Frontmatter.Revision}}</strong></span>
-  <span>Tokens: <strong>{{.Doc.Frontmatter.TokenEstimate}} / {{.Doc.Frontmatter.TokenBudget}}</strong></span>
-  <span>Updated: <span class="mono">{{.Doc.Frontmatter.UpdatedAt}}</span></span>
-  {{if .Doc.Frontmatter.RemoteURL}}<span>Remote: <span class="mono">{{.Doc.Frontmatter.RemoteURL}}</span></span>{{end}}
+<p class="breadcrumb"><a href="/zarah/">Projects</a> / <span class="mono">{{.RepoID}}</span></p>
+<div class="page-header">
+  <h1 class="page-title mono">{{.RepoID}}</h1>
+</div>
+
+<div class="panel meta-strip">
+  <div class="meta-item">
+    <span class="meta-label">Revision</span>
+    <span class="meta-value mono"><strong>{{.Doc.Frontmatter.Revision}}</strong></span>
+  </div>
+  <div class="meta-item">
+    <span class="meta-label">Token budget</span>
+    <span class="meta-value"><strong>{{.Doc.Frontmatter.TokenEstimate}} / {{.Doc.Frontmatter.TokenBudget}}</strong></span>
+    {{if gt .Doc.Frontmatter.TokenBudget 0}}<progress class="budget-bar" value="{{.Doc.Frontmatter.TokenEstimate}}" max="{{.Doc.Frontmatter.TokenBudget}}"></progress>{{end}}
+  </div>
+  <div class="meta-item">
+    <span class="meta-label">Updated</span>
+    <span class="meta-value mono">{{if .Updated.ISO}}<time datetime="{{.Updated.ISO}}" title="{{.Updated.Title}}">{{.Updated.Display}}</time>{{else}}{{.Updated.Display}}{{end}}</span>
+  </div>
+  {{if .Doc.Frontmatter.RemoteURL}}
+  <div class="meta-item">
+    <span class="meta-label">Remote</span>
+    <span class="meta-value mono">{{.Doc.Frontmatter.RemoteURL}}</span>
+  </div>
+  {{end}}
 </div>
 
 {{if .ActiveHandoff}}
-<div class="card">
-  <h2>Active Handoff <span class="badge">{{.ActiveHandoff.FromAgent}}</span></h2>
-  <p><strong>Current Task:</strong> {{.ActiveHandoff.Summary}}</p>
-  <p><strong>Next Immediate Action:</strong> {{.ActiveHandoff.NextStep}}</p>
-  {{if .ActiveHandoff.Branch}}<p class="muted">Branch: <span class="mono">{{.ActiveHandoff.Branch}}</span></p>{{end}}
+<section class="panel panel-handoff">
+  <h2 class="section-title">Active Handoff <span class="badge badge-active">{{.ActiveHandoff.FromAgent}}</span></h2>
+  <div class="handoff-grid">
+    <div class="handoff-field">
+      <span class="meta-label">Current Task</span>
+      <p>{{.ActiveHandoff.Summary}}</p>
+    </div>
+    <div class="handoff-field">
+      <span class="meta-label">Next Immediate Action</span>
+      <p>{{.ActiveHandoff.NextStep}}</p>
+    </div>
+  </div>
+  <div class="meta-strip">
+    {{if .ActiveHandoff.Branch}}
+    <div class="meta-item">
+      <span class="meta-label">Branch</span>
+      <span class="meta-value mono">{{.ActiveHandoff.Branch}}</span>
+    </div>
+    {{end}}
+    <div class="meta-item">
+      <span class="meta-label">Created</span>
+      <span class="meta-value mono">{{if .ActiveHandoff.Created.ISO}}<time datetime="{{.ActiveHandoff.Created.ISO}}" title="{{.ActiveHandoff.Created.Title}}">{{.ActiveHandoff.Created.Display}}</time>{{else}}{{.ActiveHandoff.Created.Display}}{{end}}</span>
+    </div>
+    <div class="meta-item">
+      <span class="meta-label">Expires</span>
+      <span class="meta-value mono">{{if .ActiveHandoff.Expires.ISO}}<time datetime="{{.ActiveHandoff.Expires.ISO}}" title="{{.ActiveHandoff.Expires.Title}}">{{.ActiveHandoff.Expires.Display}}</time>{{else}}{{.ActiveHandoff.Expires.Display}}{{end}}</span>
+    </div>
+  </div>
   {{if .ActiveHandoff.ModifiedFiles}}
-  <ul class="items mono">
-    {{range .ActiveHandoff.ModifiedFiles}}<li>{{.}}</li>{{end}}
-  </ul>
+  <div class="handoff-field">
+    <span class="meta-label">Modified files</span>
+    <ul class="file-list">
+      {{range .ActiveHandoff.ModifiedFiles}}<li>{{.}}</li>{{end}}
+    </ul>
+  </div>
   {{end}}
-</div>
+</section>
 {{end}}
 
-<div class="card">
-  <h2>Active Decisions</h2>
-  {{if .Doc.Decisions}}
-  <ul class="items">
-    {{range .Doc.Decisions}}<li><span class="badge">{{.Type}}</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+<section class="panel">
+  <h2 class="section-title">Active Decisions <span class="count-pill">{{len .Decisions}}</span></h2>
+  {{if .Decisions}}
+  <ul class="entry-list">
+    {{range .Decisions}}
+    <li class="entry-item">
+      <div class="entry-head">
+        <span class="badge badge-{{.TypeClass}}">{{.Type}}</span>
+        <div class="entry-meta">
+          {{if .Timestamp.ISO}}<time class="mono" datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time>{{end}}
+          {{if .HasExpires}}<span class="badge badge-expired" title="{{.Expires.Title}}">expires {{.Expires.Display}}</span>{{end}}
+          {{if .ID}}<a href="/zarah/projects/{{$.RepoID}}/history/{{.ID}}">History</a>{{end}}
+        </div>
+      </div>
+      <p class="entry-body">{{.Content}}</p>
+      {{if .Tags}}<div class="tag-list">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+    </li>
+    {{end}}
   </ul>
-  {{else}}<p class="muted">None.</p>{{end}}
-</div>
+  {{else}}<p class="empty-state">No active decisions recorded.</p>{{end}}
+</section>
 
-<div class="card">
-  <h2>Current State &amp; Next Steps</h2>
-  {{if .Doc.CurrentAndNext}}
-  <ul class="items">
-    {{range .Doc.CurrentAndNext}}<li><span class="badge">{{.Type}}</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+<section class="panel">
+  <h2 class="section-title">Current State &amp; Next Steps <span class="count-pill">{{len .CurrentAndNext}}</span></h2>
+  {{if .CurrentAndNext}}
+  <ul class="entry-list">
+    {{range .CurrentAndNext}}
+    <li class="entry-item">
+      <div class="entry-head">
+        <span class="badge badge-{{.TypeClass}}">{{.Type}}</span>
+        <div class="entry-meta">
+          {{if .Timestamp.ISO}}<time class="mono" datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time>{{end}}
+          {{if .HasExpires}}<span class="badge badge-expired" title="{{.Expires.Title}}">expires {{.Expires.Display}}</span>{{end}}
+          {{if .ID}}<a href="/zarah/projects/{{$.RepoID}}/history/{{.ID}}">History</a>{{end}}
+        </div>
+      </div>
+      <p class="entry-body">{{.Content}}</p>
+      {{if .Tags}}<div class="tag-list">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+    </li>
+    {{end}}
   </ul>
-  {{else}}<p class="muted">None.</p>{{end}}
-</div>
+  {{else}}<p class="empty-state">No active work-in-progress or next steps.</p>{{end}}
+</section>
 
-<div class="card">
-  <h2>Dead Ends / Do Not Retry</h2>
-  {{if .Doc.DeadEnds}}
-  <ul class="items">
-    {{range .Doc.DeadEnds}}<li><span class="badge">FAILED</span> {{.Content}} {{if .Tags}}<span class="muted">[{{range $i, $t := .Tags}}{{if $i}},{{end}}{{$t}}{{end}}]</span>{{end}}</li>{{end}}
+<section class="panel">
+  <h2 class="section-title">Dead Ends / Do Not Retry <span class="count-pill">{{len .DeadEnds}}</span></h2>
+  {{if .DeadEnds}}
+  <ul class="entry-list">
+    {{range .DeadEnds}}
+    <li class="entry-item">
+      <div class="entry-head">
+        <span class="badge badge-{{.TypeClass}}">{{.Type}}</span>
+        <div class="entry-meta">
+          {{if .Timestamp.ISO}}<time class="mono" datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time>{{end}}
+          {{if .HasExpires}}<span class="badge badge-expired" title="{{.Expires.Title}}">expires {{.Expires.Display}}</span>{{end}}
+          {{if .ID}}<a href="/zarah/projects/{{$.RepoID}}/history/{{.ID}}">History</a>{{end}}
+        </div>
+      </div>
+      <p class="entry-body">{{.Content}}</p>
+      {{if .Tags}}<div class="tag-list">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+    </li>
+    {{end}}
   </ul>
-  {{else}}<p class="muted">None.</p>{{end}}
-</div>
+  {{else}}<p class="empty-state">No failed approaches recorded.</p>{{end}}
+</section>
 
-<div class="card">
-  <h2>Daily Logs</h2>
+<section class="panel">
+  <h2 class="section-title">Daily Logs <span class="count-pill">{{len .LogDates}}</span></h2>
   {{if .LogDates}}
-  <ul class="items mono">
-    {{range .LogDates}}<li><a href="/zarah/projects/{{$.RepoID}}/log/{{.}}">{{.}}</a></li>{{end}}
+  <ul class="date-grid">
+    {{range .LogDates}}<li><a class="date-pill" href="/zarah/projects/{{$.RepoID}}/log/{{.}}">{{.}}</a></li>{{end}}
   </ul>
-  {{else}}<p class="muted">No log files yet.</p>{{end}}
-</div>
+  {{else}}<p class="empty-state">No log files yet.</p>{{end}}
+</section>
 {{end}}

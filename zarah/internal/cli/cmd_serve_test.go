@@ -47,11 +47,23 @@ func TestServeCommandValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("help mentions --web flag", func(t *testing.T) {
+	t.Run("help mentions --web and --timezone flags", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
 		rc := Run([]string{"serve", "--help"}, nil, &out, &errBuf, "test")
-		if rc != exitOK || !strings.Contains(out.String(), "--web") {
+		if rc != exitOK || !strings.Contains(out.String(), "--web") || !strings.Contains(out.String(), "--timezone") {
 			t.Fatalf("help rc=%d out=%q", rc, out.String())
+		}
+	})
+
+	t.Run("invalid timezone exits 2", func(t *testing.T) {
+		t.Setenv("ZARAH_SERVER_TOKEN", "0123456789abcdef0123456789abcdef")
+		var out, errBuf bytes.Buffer
+		rc := Run([]string{"--data-dir", dataDir, "serve", "--timezone", "Invalid/Zone"}, nil, &out, &errBuf, "test")
+		if rc != exitUsage {
+			t.Fatalf("rc=%d, want 2 (stderr=%s)", rc, errBuf.String())
+		}
+		if !strings.Contains(errBuf.String(), "invalid server.timezone") {
+			t.Fatalf("unexpected stderr=%q", errBuf.String())
 		}
 	})
 

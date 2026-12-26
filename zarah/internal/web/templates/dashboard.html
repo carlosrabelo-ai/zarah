@@ -1,35 +1,53 @@
 {{define "content"}}
-<h1>Projects</h1>
-<div class="card">
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Projects</h1>
+    <p class="page-subtitle">Compacted state snapshots, active handoffs, and daily logs.</p>
+  </div>
+  <div class="stat-row">
+    <span><strong>{{len .Projects}}</strong> projects</span>
+    <span><strong>{{.IndexedEvents}}</strong> indexed events</span>
+  </div>
+</div>
+
+<div class="panel panel-tight">
   {{if .Projects}}
-  <table>
-    <thead>
-      <tr>
-        <th>Project</th>
-        <th>Revision</th>
-        <th>Tokens</th>
-        <th>Handoff</th>
-        <th>Updated</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Projects}}
-      <tr>
-        <td>
-          <a class="mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a>
-          {{if .IsGlobal}}<span class="badge">global</span>{{end}}
-        </td>
-        <td>{{.Revision}}</td>
-        <td>{{.TokenEstimate}} / {{.TokenBudget}}</td>
-        <td>{{if .HasActiveHandoff}}<span class="badge">active</span>{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="muted mono">{{.UpdatedAt}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Project</th>
+          <th class="col-num">Revision</th>
+          <th>Token budget</th>
+          <th>Handoff</th>
+          <th>Updated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Projects}}
+        <tr>
+          <td>
+            <div class="project-cell">
+              <a class="project-link mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a>
+              {{if .IsGlobal}}<span class="badge badge-global">global</span>{{end}}
+            </div>
+          </td>
+          <td class="col-num mono">{{.Revision}}</td>
+          <td class="budget-cell">
+            <span class="budget-text">{{.TokenEstimate}} / {{.TokenBudget}}</span>
+            {{if gt .TokenBudget 0}}<progress class="budget-bar" value="{{.TokenEstimate}}" max="{{.TokenBudget}}"></progress>{{end}}
+          </td>
+          <td>{{if .HasActiveHandoff}}<span class="badge badge-active">active</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="col-time mono muted">{{if .Updated.ISO}}<time datetime="{{.Updated.ISO}}" title="{{.Updated.Title}}">{{.Updated.Display}}</time>{{else}}{{.Updated.Display}}{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
   {{else}}
-  <p class="muted">No projects found.</p>
+  <div class="panel-body">
+    <p class="empty-state">No projects found yet. Append a memory event or run sync from a workstation to populate this console.</p>
+  </div>
   {{end}}
 </div>
-<p class="muted">Indexed events: {{.IndexedEvents}} · Version: {{.Version}}</p>
 {{end}}

@@ -185,10 +185,11 @@ Once `sync.enabled: true` is configured, `zarah append`, `memory_append`, `zarah
 
 ### Enable the Optional Web Console
 
-To enable the embedded read-only Web console at `/zarah/`, set `ZARAH_EXTRA_ARGS` in `/etc/zarah/server.env`:
+To enable the embedded read-only Web console at `/zarah/`, set `ZARAH_EXTRA_ARGS` in `/etc/zarah/server.env`. By default timestamps display in the server's local timezone (`time.Local`); override it with `--timezone <IANA>`, `ZARAH_TIMEZONE`, or `server.timezone` in `config.yaml`:
 
 ```env
 ZARAH_EXTRA_ARGS="--web"
+ZARAH_TIMEZONE=America/Sao_Paulo
 ```
 
 Restart the daemon and sign in using the value of `ZARAH_SERVER_TOKEN`:

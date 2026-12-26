@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+	_ "time/tzdata"
 
 	"gopkg.in/yaml.v3"
 )
@@ -39,6 +41,21 @@ type ServerConfig struct {
 	AutoCommit        bool   `yaml:"auto_commit"`
 	CommitIntervalSec int    `yaml:"commit_interval_sec"`
 	WebEnabled        bool   `yaml:"web_enabled"`
+	Timezone          string `yaml:"timezone"`
+}
+
+// LoadLocation resolves an IANA timezone name for display formatting.
+// An empty name or "Local" (case-insensitive) resolves to time.Local.
+func LoadLocation(name string) (*time.Location, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" || strings.EqualFold(trimmed, "local") {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("invalid server.timezone %q: %w", trimmed, err)
+	}
+	return loc, nil
 }
 
 // SanitizeMachineID normalizes a hostname or machine identifier to lowercase [a-z0-9-],
@@ -216,6 +233,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if v := os.Getenv("ZARAH_SYNC_TOKEN"); v != "" {
 		cfg.Sync.Token = v
 	}
+	if v := strings.TrimSpace(os.Getenv("ZARAH_TIMEZONE")); v != "" {
+		cfg.Server.Timezone = v
+	}
 	return nil
 }
 
@@ -243,6 +263,11 @@ func (c Config) Validate() error {
 	}
 	if c.Server.CommitIntervalSec < 1 || c.Server.CommitIntervalSec > 3600 {
 		return fmt.Errorf("invalid server.commit_interval_sec %d: must be between 1 and 3600", c.Server.CommitIntervalSec)
+	}
+	if strings.TrimSpace(c.Server.Timezone) != "" {
+		if _, err := LoadLocation(c.Server.Timezone); err != nil {
+			return err
+		}
 	}
 	return nil
 }

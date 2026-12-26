@@ -1,49 +1,94 @@
 {{define "content"}}
-<h1>Search Memory</h1>
-<div class="card">
-  <form method="get" action="/zarah/search">
-    <input type="text" name="q" value="{{.Query}}" placeholder="Search keywords..." size="32">
-    <input type="text" name="repo" value="{{.Repo}}" placeholder="repo_id (optional)" size="20">
-    <select name="type">
-      <option value=""{{if eq .Type ""}} selected{{end}}>All types</option>
-      <option value="DECISION"{{if eq .Type "DECISION"}} selected{{end}}>DECISION</option>
-      <option value="WIP"{{if eq .Type "WIP"}} selected{{end}}>WIP</option>
-      <option value="NEXT"{{if eq .Type "NEXT"}} selected{{end}}>NEXT</option>
-      <option value="DEAD_END"{{if eq .Type "DEAD_END"}} selected{{end}}>DEAD_END</option>
-    </select>
-    <input type="text" name="tag" value="{{.Tag}}" placeholder="tag (optional)" size="14">
-    <input type="text" name="since" value="{{.Since}}" placeholder="since (YYYY-MM-DD)" size="14">
-    <input type="text" name="until" value="{{.Until}}" placeholder="until (YYYY-MM-DD)" size="14">
-    <button type="submit">Search</button>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Search Memory</h1>
+    <p class="page-subtitle">Full-text search across compacted state and daily logs.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <form class="search-grid" method="get" action="/zarah/search">
+    <div class="field field-q">
+      <label for="q">Keywords</label>
+      <input id="q" type="text" name="q" value="{{.Query}}" placeholder="Search decisions, tags, errors...">
+    </div>
+    <div class="field field-repo">
+      <label for="repo">Project ID</label>
+      <input id="repo" type="text" name="repo" value="{{.Repo}}" placeholder="repo_id (optional)">
+    </div>
+    <div class="field field-type">
+      <label for="type">Type</label>
+      <select id="type" name="type">
+        <option value=""{{if eq .Type ""}} selected{{end}}>All types</option>
+        <option value="DECISION"{{if eq .Type "DECISION"}} selected{{end}}>DECISION</option>
+        <option value="WIP"{{if eq .Type "WIP"}} selected{{end}}>WIP</option>
+        <option value="NEXT"{{if eq .Type "NEXT"}} selected{{end}}>NEXT</option>
+        <option value="DEAD_END"{{if eq .Type "DEAD_END"}} selected{{end}}>DEAD_END</option>
+      </select>
+    </div>
+    <div class="field field-tag">
+      <label for="tag">Tags (comma-separated)</label>
+      <input id="tag" type="text" name="tag" value="{{.Tag}}" placeholder="arch,sqlite">
+    </div>
+    <div class="field field-since">
+      <label for="since">Since</label>
+      <input id="since" type="text" name="since" value="{{.Since}}" placeholder="YYYY-MM-DD">
+    </div>
+    <div class="field field-until">
+      <label for="until">Until</label>
+      <input id="until" type="text" name="until" value="{{.Until}}" placeholder="YYYY-MM-DD">
+    </div>
+    <div class="field-actions">
+      <button type="submit">Search</button>
+      <a class="btn-secondary" href="/zarah/search">Reset</a>
+    </div>
   </form>
 </div>
 
 {{if .Searched}}
-<div class="card">
-  <p class="muted">{{len .Hits}} result(s)</p>
+<div class="panel panel-tight">
   {{if .Hits}}
-  <table>
-    <thead>
-      <tr>
-        <th>Project</th>
-        <th>Type</th>
-        <th>Snippet</th>
-        <th>Timestamp</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Hits}}
-      <tr>
-        <td><a class="mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a></td>
-        <td><span class="badge">{{.Type}}</span></td>
-        <td>{{.Snippet}}</td>
-        <td class="mono muted">{{.Timestamp}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
+  <div class="panel-bar">{{len .Hits}} result(s)</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Project</th>
+          <th>Type</th>
+          <th>Snippet</th>
+          <th>Timestamp</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Hits}}
+        <tr>
+          <td><a class="project-link mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a></td>
+          <td>
+            <span class="badge badge-{{.TypeClass}}">{{.Type}}</span>
+            {{if .SourceKind}}<div class="muted mono">{{.SourceKind}}</div>{{end}}
+          </td>
+          <td class="wrap-text">
+            <div>{{.Snippet}}</div>
+            {{if .Tags}}<div class="tag-list">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+          </td>
+          <td class="col-time mono muted">
+            {{if and .EventID .Timestamp.ISO}}
+            <a class="time-link" href="/zarah/projects/{{.RepoID}}/history/{{.EventID}}"><time datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time></a>
+            {{else if .Timestamp.ISO}}
+            <time datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time>
+            {{else}}
+            {{.Timestamp.Display}}
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
   {{else}}
-  <p class="muted">No matching events found.</p>
+  <div class="panel-body">
+    <p class="empty-state">{{len .Hits}} result(s) — No matching events found. Try broader keywords or clear a filter.</p>
+  </div>
   {{end}}
 </div>
 {{end}}

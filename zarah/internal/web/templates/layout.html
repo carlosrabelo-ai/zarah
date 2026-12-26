@@ -7,22 +7,36 @@
   <link rel="stylesheet" href="/zarah/static/style.css">
 </head>
 <body>
-  <header>
-    <nav>
-      <a href="/zarah/">zarah</a>
-      {{if .ShowNav}}
-      <a href="/zarah/">Projects</a>
-      <a href="/zarah/search">Search</a>
-      {{end}}
-    </nav>
-    {{if .ShowNav}}
-    <form method="post" action="/zarah/logout">
-      <button type="submit" class="link-btn">Sign out</button>
-    </form>
-    {{end}}
+  <header class="site-header">
+    <div class="header-inner">
+      <nav class="header-nav" aria-label="Primary">
+        <a class="brand" href="/zarah/">
+          <span class="brand-mark" aria-hidden="true">z</span>
+          <span>zarah</span>
+        </a>
+        {{if .ShowNav}}
+        <a class="nav-link{{if eq .ActiveNav "projects"}} active{{end}}" href="/zarah/">Projects</a>
+        <a class="nav-link{{if eq .ActiveNav "search"}} active{{end}}" href="/zarah/search">Search</a>
+        {{end}}
+      </nav>
+      <div class="header-actions">
+        {{if .TimezoneLabel}}<span class="tz-pill" title="Display timezone">{{.TimezoneLabel}}</span>{{end}}
+        {{if .ShowNav}}
+        <form method="post" action="/zarah/logout">
+          <button type="submit" class="link-btn">Sign out</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
   </header>
-  <main>
+  <main class="site-main">
     {{template "content" .}}
   </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Read-only memory console</span>
+      <span class="mono">{{if .TimezoneLabel}}Timezone: {{.TimezoneLabel}}{{end}}{{if and .TimezoneLabel .Version}}  |  {{end}}{{if .Version}}Version: {{.Version}}{{end}}</span>
+    </div>
+  </footer>
 </body>
 </html>{{end}}

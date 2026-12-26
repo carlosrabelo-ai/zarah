@@ -27,9 +27,10 @@ From [000-constitution.md](000-constitution.md):
 - `POST /zarah/logout`: requires active session and clears cookie.
 - Unauthenticated HTML page requests redirect (`303`) to `/zarah/login`.
 
-### Routes and templates (`web.go`, `static/style.css`, `templates/*.html`)
+### Routes and templates (`web.go`, `timefmt.go`, `static/style.css`, `templates/*.html`)
 
-- Templates: `layout.html`, `login.html`, `dashboard.html`, `project.html`, `log.html`, `search.html`, `history.html`.
+- Display timezone: `Options.Location` defaults to `time.Local` and is configured via `zarah serve --timezone <IANA>`, `ZARAH_TIMEZONE`, or `server.timezone` (validated via `config.LoadLocation` with embedded `time/tzdata`). `timefmt.go` renders timestamps in the active timezone using `<time datetime="<RFC3339-UTC>" title="...">`, keeping storage and API payloads strictly UTC.
+- Templates: `layout.html`, `login.html`, `dashboard.html`, `project.html`, `log.html`, `search.html`, `history.html` (zero inline `style=` attributes; explicit `:visited` rules prevent browser-default purple visited links; light/dark theme via `prefers-color-scheme`; semantic badges and `<progress>` budget bars).
 - `GET /zarah/static/style.css`: serves embedded stylesheet.
 - `GET /zarah/{$}`: lists projects (prioritizing `_global`, hiding empty `.lock`-only directories, showing handoff-only projects, revision, token budget, and active handoff badge).
 - `GET /zarah/projects/{repoID}`: renders `state.md`, active `handoff.md`, and daily log links (returns `200` for handoff-only projects).
@@ -44,7 +45,7 @@ From [000-constitution.md](000-constitution.md):
 
 ## Acceptance
 
-- `zarah/internal/web/web_test.go`: `TestUnauthenticatedRedirectsToLogin`, `TestLoginCookieAndLogoutFlow`, `TestDashboardProjectAndLogPages`, `TestPathTraversalRejected400`, `TestXSSPayloadAutoEscapedAndCSPHeader`, `TestSearchPageRendersFTSHits`, `TestSearchWebTagAndTimeFilters`, `TestDashboardHidesEmptyLockOnlyDirectory`, `TestSearchQueryWithDoubleDotAllowed`, `TestHandoffOnlyProjectRenders200`, `TestLoginPostFormOnlyAndSecureCookie`, `TestLoginRateLimit429`, `TestWebHistoryPageAndInvalidID400`.
+- `zarah/internal/web/web_test.go`: `TestUnauthenticatedRedirectsToLogin`, `TestLoginCookieAndLogoutFlow`, `TestDashboardProjectAndLogPages`, `TestPathTraversalRejected400`, `TestXSSPayloadAutoEscapedAndCSPHeader`, `TestSearchPageRendersFTSHits`, `TestSearchWebTagAndTimeFilters`, `TestDashboardHidesEmptyLockOnlyDirectory`, `TestSearchQueryWithDoubleDotAllowed`, `TestHandoffOnlyProjectRenders200`, `TestLoginPostFormOnlyAndSecureCookie`, `TestLoginRateLimit429`, `TestWebHistoryPageAndInvalidID400`, `TestTimezoneFormattingAndVisitedLinkStyles`.
 - `zarah/internal/cli/cmd_ui_test.go`: `TestUICommand`.
 - Checkpoint: run `./target/debug/zarah ui --url http://127.0.0.1:7842 --print` and verify it prints `http://127.0.0.1:7842/zarah/`.
 

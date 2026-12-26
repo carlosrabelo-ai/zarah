@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func clearZarahEnv(t *testing.T) {
@@ -20,6 +21,7 @@ func clearZarahEnv(t *testing.T) {
 		"ZARAH_SERVER_TOKEN",
 		"ZARAH_SYNC_ENABLED",
 		"ZARAH_SYNC_TOKEN",
+		"ZARAH_TIMEZONE",
 	} {
 		t.Setenv(k, "")
 	}
@@ -340,5 +342,66 @@ func TestValidateRejectsNaNAndEmptyDataDir(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestServerTimezoneAndLoadLocation(t *testing.T) {
+	clearZarahEnv(t)
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("server:\n  timezone: America/Manaus\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load YAML timezone failed: %v", err)
+	}
+	if cfg.Server.Timezone != "America/Manaus" {
+		t.Fatalf("Server.Timezone = %q, want America/Manaus", cfg.Server.Timezone)
+	}
+
+	t.Setenv("ZARAH_TIMEZONE", "UTC")
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load env timezone override failed: %v", err)
+	}
+	if cfg.Server.Timezone != "UTC" {
+		t.Fatalf("Server.Timezone env override = %q, want UTC", cfg.Server.Timezone)
+	}
+
+	t.Setenv("ZARAH_TIMEZONE", "Invalid/Zone")
+	if _, err := Load(cfgPath); err == nil {
+		t.Fatal("expected error for invalid ZARAH_TIMEZONE")
+	}
+
+	for _, tc := range []struct {
+		name string
+		want *time.Location
+	}{
+		{"", time.Local},
+		{"Local", time.Local},
+		{"local", time.Local},
+		{"UTC", time.UTC},
+	} {
+		loc, err := LoadLocation(tc.name)
+		if err != nil {
+			t.Fatalf("LoadLocation(%q) error: %v", tc.name, err)
+		}
+		if loc != tc.want {
+			t.Fatalf("LoadLocation(%q) = %v, want %v", tc.name, loc, tc.want)
+		}
+	}
+
+	manaus, err := LoadLocation("America/Manaus")
+	if err != nil {
+		t.Fatalf("LoadLocation(America/Manaus) error: %v", err)
+	}
+	if manaus.String() != "America/Manaus" {
+		t.Fatalf("got %q, want America/Manaus", manaus.String())
+	}
+
+	if _, err := LoadLocation("Invalid/Zone"); err == nil {
+		t.Fatal("expected error for Invalid/Zone")
 	}
 }

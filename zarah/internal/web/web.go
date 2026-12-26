@@ -33,12 +33,13 @@ var datePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // Options configures the embedded read-only Web console.
 type Options struct {
-	DataDir string
-	Token   string
-	Version string
-	Store   *memory.Store
-	Index   *index.Index
-	Now     func() time.Time
+	DataDir  string
+	Token    string
+	Version  string
+	Store    *memory.Store
+	Index    *index.Index
+	Location *time.Location
+	Now      func() time.Time
 }
 
 type console struct {
@@ -46,6 +47,7 @@ type console struct {
 	version string
 	store   *memory.Store
 	idx     *index.Index
+	loc     *time.Location
 	now     func() time.Time
 	auth    *sessionAuth
 	tmpls   map[string]*template.Template
@@ -61,6 +63,9 @@ func NewHandler(opts Options) (http.Handler, error) {
 	}
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if opts.Location == nil {
+		opts.Location = time.Local
 	}
 	if opts.Store == nil {
 		opts.Store = memory.NewStore(opts.DataDir, memory.DefaultCompactionConfig(), 0)
@@ -81,6 +86,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		version: opts.Version,
 		store:   opts.Store,
 		idx:     opts.Index,
+		loc:     opts.Location,
 		now:     opts.Now,
 		tmpls:   tmpls,
 	}
@@ -137,12 +143,26 @@ func (c *console) renderPage(w http.ResponseWriter, status int, name string, dat
 	_, _ = buf.WriteTo(w)
 }
 
+func (c *console) timezoneLabel() string {
+	return locationLabel(c.loc, c.now())
+}
+
 func (c *console) renderLogin(w http.ResponseWriter, status int, errMsg string) {
 	c.renderPage(w, status, "login", struct {
-		Title   string
-		ShowNav bool
-		Error   string
-	}{Title: "Sign in", ShowNav: false, Error: errMsg})
+		Title         string
+		ShowNav       bool
+		ActiveNav     string
+		Version       string
+		TimezoneLabel string
+		Error         string
+	}{
+		Title:         "Sign in",
+		ShowNav:       false,
+		ActiveNav:     "",
+		Version:       c.version,
+		TimezoneLabel: c.timezoneLabel(),
+		Error:         errMsg,
+	})
 }
 
 func (c *console) handleStyleCSS(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +183,7 @@ type projectSummary struct {
 	TokenEstimate    int
 	TokenBudget      int
 	UpdatedAt        string
+	Updated          formattedTime
 	HasActiveHandoff bool
 }
 
@@ -202,6 +223,9 @@ func (c *console) handleDashboard(w http.ResponseWriter, r *http.Request) {
 				ps.TokenEstimate = doc.Frontmatter.TokenEstimate
 				ps.TokenBudget = doc.Frontmatter.TokenBudget
 				ps.UpdatedAt = doc.Frontmatter.UpdatedAt
+				ps.Updated = formatRFC3339(doc.Frontmatter.UpdatedAt, c.loc, false)
+			} else {
+				ps.Updated = formattedTime{Display: "—"}
 			}
 			projects = append(projects, ps)
 		}
@@ -227,12 +251,16 @@ func (c *console) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	c.renderPage(w, http.StatusOK, "dashboard", struct {
 		Title         string
 		ShowNav       bool
+		ActiveNav     string
+		TimezoneLabel string
 		Projects      []projectSummary
 		IndexedEvents int
 		Version       string
 	}{
 		Title:         "Projects",
 		ShowNav:       true,
+		ActiveNav:     "projects",
+		TimezoneLabel: c.timezoneLabel(),
 		Projects:      projects,
 		IndexedEvents: indexed,
 		Version:       c.version,
@@ -256,6 +284,52 @@ func (c *console) listLogDates(repoID string) []string {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
 	return dates
+}
+
+type handoffView struct {
+	FromAgent     string
+	Summary       string
+	NextStep      string
+	Branch        string
+	ModifiedFiles []string
+	Created       formattedTime
+	Expires       formattedTime
+}
+
+type stateItemView struct {
+	ID         string
+	Type       string
+	TypeClass  string
+	Content    string
+	Tags       []string
+	Timestamp  formattedTime
+	Expires    formattedTime
+	HasExpires bool
+}
+
+func (c *console) buildStateItems(items []memory.StateItem, forceType string) []stateItemView {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]stateItemView, 0, len(items))
+	for _, it := range items {
+		label := string(it.Type)
+		if forceType != "" {
+			label = forceType
+		}
+		hasExp := strings.TrimSpace(it.ExpiresAt) != ""
+		out = append(out, stateItemView{
+			ID:         it.ID,
+			Type:       label,
+			TypeClass:  badgeClass(label),
+			Content:    it.Content,
+			Tags:       it.Tags,
+			Timestamp:  formatRFC3339(it.Timestamp, c.loc, false),
+			Expires:    formatRFC3339(it.ExpiresAt, c.loc, false),
+			HasExpires: hasExp,
+		})
+	}
+	return out
 }
 
 func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -283,42 +357,83 @@ func (c *console) handleProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var hv *handoffView
+	if active != nil {
+		hv = &handoffView{
+			FromAgent:     active.FromAgent,
+			Summary:       active.Summary,
+			NextStep:      active.NextStep,
+			Branch:        active.Branch,
+			ModifiedFiles: active.ModifiedFiles,
+			Created:       formatRFC3339(active.CreatedAt, c.loc, false),
+			Expires:       formatRFC3339(active.ExpiresAt, c.loc, false),
+		}
+	}
+
 	c.renderPage(w, http.StatusOK, "project", struct {
-		Title         string
-		ShowNav       bool
-		RepoID        string
-		Doc           memory.StateDoc
-		ActiveHandoff *handoff.HandoffDoc
-		LogDates      []string
+		Title          string
+		ShowNav        bool
+		ActiveNav      string
+		Version        string
+		TimezoneLabel  string
+		RepoID         string
+		Doc            memory.StateDoc
+		Updated        formattedTime
+		ActiveHandoff  *handoffView
+		Decisions      []stateItemView
+		CurrentAndNext []stateItemView
+		DeadEnds       []stateItemView
+		LogDates       []string
 	}{
-		Title:         repoID,
-		ShowNav:       true,
-		RepoID:        repoID,
-		Doc:           doc,
-		ActiveHandoff: active,
-		LogDates:      c.listLogDates(repoID),
+		Title:          repoID,
+		ShowNav:        true,
+		ActiveNav:      "projects",
+		Version:        c.version,
+		TimezoneLabel:  c.timezoneLabel(),
+		RepoID:         repoID,
+		Doc:            doc,
+		Updated:        formatRFC3339(doc.Frontmatter.UpdatedAt, c.loc, false),
+		ActiveHandoff:  hv,
+		Decisions:      c.buildStateItems(doc.Decisions, ""),
+		CurrentAndNext: c.buildStateItems(doc.CurrentAndNext, ""),
+		DeadEnds:       c.buildStateItems(doc.DeadEnds, "FAILED"),
+		LogDates:       c.listLogDates(repoID),
 	})
 }
 
 type logEventRow struct {
 	ID        string
-	Timestamp string
+	Timestamp formattedTime
 	Type      memory.EventType
+	TypeClass string
 	Content   string
-	Tags      string
+	Tags      []string
 	MachineID string
 }
 
 type historyNodeRow struct {
-	ID         string
-	Timestamp  string
+	ID          string
+	Timestamp   formattedTime
+	Type        memory.EventType
+	TypeClass   string
+	Status      string
+	StatusClass string
+	Content     string
+	Tags        []string
+	Supersedes  string
+	MachineID   string
+	IsTarget    bool
+}
+
+type searchHitView struct {
+	EventID    string
+	RepoID     string
 	Type       memory.EventType
-	Status     string
-	Content    string
-	Tags       string
-	Supersedes string
-	MachineID  string
-	IsTarget   bool
+	TypeClass  string
+	SourceKind string
+	Tags       []string
+	Snippet    string
+	Timestamp  formattedTime
 }
 
 func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
@@ -357,26 +472,33 @@ func (c *console) handleLog(w http.ResponseWriter, r *http.Request) {
 	for _, ev := range events {
 		rows = append(rows, logEventRow{
 			ID:        ev.ID.String(),
-			Timestamp: ev.Timestamp.UTC().Format(time.RFC3339),
+			Timestamp: formatTimeValue(ev.Timestamp, c.loc, true),
 			Type:      ev.Type,
+			TypeClass: badgeClass(string(ev.Type)),
 			Content:   ev.Content,
-			Tags:      strings.Join(ev.Tags, ","),
+			Tags:      ev.Tags,
 			MachineID: ev.MachineID,
 		})
 	}
 
 	c.renderPage(w, http.StatusOK, "log", struct {
-		Title   string
-		ShowNav bool
-		RepoID  string
-		Date    string
-		Events  []logEventRow
+		Title         string
+		ShowNav       bool
+		ActiveNav     string
+		Version       string
+		TimezoneLabel string
+		RepoID        string
+		Date          string
+		Events        []logEventRow
 	}{
-		Title:   repoID + " " + date,
-		ShowNav: true,
-		RepoID:  repoID,
-		Date:    date,
-		Events:  rows,
+		Title:         repoID + " " + date,
+		ShowNav:       true,
+		ActiveNav:     "projects",
+		Version:       c.version,
+		TimezoneLabel: c.timezoneLabel(),
+		RepoID:        repoID,
+		Date:          date,
+		Events:        rows,
 	})
 }
 
@@ -412,30 +534,38 @@ func (c *console) handleHistory(w http.ResponseWriter, r *http.Request) {
 	for _, node := range chain.Nodes {
 		id := node.Event.ID.String()
 		rows = append(rows, historyNodeRow{
-			ID:         id,
-			Timestamp:  node.Event.Timestamp.UTC().Format(time.RFC3339),
-			Type:       node.Event.Type,
-			Status:     node.Status,
-			Content:    node.Event.Content,
-			Tags:       strings.Join(node.Event.Tags, ","),
-			Supersedes: node.Event.Supersedes,
-			MachineID:  node.Event.MachineID,
-			IsTarget:   id == chain.Target,
+			ID:          id,
+			Timestamp:   formatTimeValue(node.Event.Timestamp, c.loc, true),
+			Type:        node.Event.Type,
+			TypeClass:   badgeClass(string(node.Event.Type)),
+			Status:      node.Status,
+			StatusClass: badgeClass(node.Status),
+			Content:     node.Event.Content,
+			Tags:        node.Event.Tags,
+			Supersedes:  node.Event.Supersedes,
+			MachineID:   node.Event.MachineID,
+			IsTarget:    id == chain.Target,
 		})
 	}
 
 	c.renderPage(w, http.StatusOK, "history", struct {
-		Title    string
-		ShowNav  bool
-		RepoID   string
-		TargetID string
-		Nodes    []historyNodeRow
+		Title         string
+		ShowNav       bool
+		ActiveNav     string
+		Version       string
+		TimezoneLabel string
+		RepoID        string
+		TargetID      string
+		Nodes         []historyNodeRow
 	}{
-		Title:    repoID + " history",
-		ShowNav:  true,
-		RepoID:   repoID,
-		TargetID: chain.Target,
-		Nodes:    rows,
+		Title:         repoID + " history",
+		ShowNav:       true,
+		ActiveNav:     "projects",
+		Version:       c.version,
+		TimezoneLabel: c.timezoneLabel(),
+		RepoID:        repoID,
+		TargetID:      chain.Target,
+		Nodes:         rows,
 	})
 }
 
@@ -541,27 +671,50 @@ func (c *console) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var hitViews []searchHitView
+	if len(hits) > 0 {
+		hitViews = make([]searchHitView, 0, len(hits))
+		for _, h := range hits {
+			hitViews = append(hitViews, searchHitView{
+				EventID:    h.EventID,
+				RepoID:     h.RepoID,
+				Type:       h.Type,
+				TypeClass:  badgeClass(string(h.Type)),
+				SourceKind: h.SourceKind,
+				Tags:       h.Tags,
+				Snippet:    h.Snippet,
+				Timestamp:  formatRFC3339(h.Timestamp, c.loc, false),
+			})
+		}
+	}
+
 	c.renderPage(w, http.StatusOK, "search", struct {
-		Title    string
-		ShowNav  bool
-		Query    string
-		Repo     string
-		Type     string
-		Tag      string
-		Since    string
-		Until    string
-		Searched bool
-		Hits     []index.SearchHit
+		Title         string
+		ShowNav       bool
+		ActiveNav     string
+		Version       string
+		TimezoneLabel string
+		Query         string
+		Repo          string
+		Type          string
+		Tag           string
+		Since         string
+		Until         string
+		Searched      bool
+		Hits          []searchHitView
 	}{
-		Title:    "Search",
-		ShowNav:  true,
-		Query:    q,
-		Repo:     repo,
-		Type:     typeRaw,
-		Tag:      tagDisplay,
-		Since:    since,
-		Until:    until,
-		Searched: searched,
-		Hits:     hits,
+		Title:         "Search",
+		ShowNav:       true,
+		ActiveNav:     "search",
+		Version:       c.version,
+		TimezoneLabel: c.timezoneLabel(),
+		Query:         q,
+		Repo:          repo,
+		Type:          typeRaw,
+		Tag:           tagDisplay,
+		Since:         since,
+		Until:         until,
+		Searched:      searched,
+		Hits:          hitViews,
 	})
 }

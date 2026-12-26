@@ -1,34 +1,40 @@
 {{define "content"}}
-<p><a href="/zarah/projects/{{.RepoID}}">&larr; {{.RepoID}}</a></p>
-<h1>Event History <span class="mono">{{.TargetID}}</span></h1>
-<div class="card">
-  {{if .Nodes}}
-  <table>
-    <thead>
-      <tr>
-        <th>Time</th>
-        <th>Event</th>
-        <th>Type</th>
-        <th>Status</th>
-        <th>Content</th>
-        <th>Machine</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Nodes}}
-      <tr>
-        <td class="mono muted">{{.Timestamp}}</td>
-        <td class="mono">{{.ID}}{{if .IsTarget}} <span class="muted">(target)</span>{{end}}</td>
-        <td><span class="badge">{{.Type}}</span></td>
-        <td><span class="badge">{{.Status}}</span></td>
-        <td>{{.Content}}{{if .Tags}} <span class="muted">[{{.Tags}}]</span>{{end}}{{if .Supersedes}} <span class="muted">supersedes <a class="mono" href="/zarah/projects/{{$.RepoID}}/history/{{.Supersedes}}">{{.Supersedes}}</a></span>{{end}}</td>
-        <td class="mono muted">{{.MachineID}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
-  {{else}}
-  <p class="muted">No history events found.</p>
-  {{end}}
+<p class="breadcrumb"><a href="/zarah/">Projects</a> / <a class="mono" href="/zarah/projects/{{.RepoID}}">{{.RepoID}}</a> / History</p>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Event History</h1>
+    <p class="page-subtitle">Chronological chain showing supersessions and retractions.</p>
+  </div>
+  <div class="stat-row">
+    <span><strong>{{len .Nodes}}</strong> nodes</span>
+  </div>
 </div>
+
+{{if .Nodes}}
+<ol class="timeline">
+  {{range .Nodes}}
+  <li class="timeline-node{{if .IsTarget}} is-target{{end}}">
+    <div class="timeline-head">
+      <span class="badge badge-{{.TypeClass}}">{{.Type}}</span>
+      <span class="badge badge-{{.StatusClass}}">{{.Status}}</span>
+      {{if .IsTarget}}<span class="muted">(target)</span>{{end}}
+      <span class="entry-meta mono">
+        {{if .Timestamp.ISO}}<time datetime="{{.Timestamp.ISO}}" title="{{.Timestamp.Title}}">{{.Timestamp.Display}}</time>{{else}}{{.Timestamp.Display}}{{end}}
+      </span>
+    </div>
+    <p class="entry-body">{{.Content}}</p>
+    {{if .Tags}}<div class="tag-list">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+    <div class="timeline-meta">
+      <span class="timeline-id">{{.ID}}</span>
+      <span class="mono">machine: {{.MachineID}}</span>
+      {{if .Supersedes}}<span>supersedes <a class="mono" href="/zarah/projects/{{$.RepoID}}/history/{{.Supersedes}}">{{.Supersedes}}</a></span>{{end}}
+    </div>
+  </li>
+  {{end}}
+</ol>
+{{else}}
+<div class="panel">
+  <p class="empty-state">No history events found.</p>
+</div>
+{{end}}
 {{end}}

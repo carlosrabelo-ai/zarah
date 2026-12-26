@@ -1,11 +1,16 @@
 {{define "content"}}
-<div class="card">
-  <h1>Sign in to zarah</h1>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-  <form method="post" action="/zarah/login">
-    <label for="token">Bearer token</label><br>
-    <input id="token" type="password" name="token" required>
-    <button type="submit">Sign in</button>
-  </form>
+<div class="auth-shell">
+  <div class="panel">
+    <h1 class="auth-title">Sign in to zarah</h1>
+    <p class="page-subtitle">Enter the server bearer token to open the read-only memory console.</p>
+    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    <form class="auth-form" method="post" action="/zarah/login">
+      <div class="field">
+        <label for="token">Bearer token</label>
+        <input id="token" type="password" name="token" autocomplete="current-password" autofocus required>
+      </div>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
 </div>
 {{end}}

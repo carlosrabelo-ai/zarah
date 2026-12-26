@@ -110,7 +110,9 @@ ZARAH_LISTEN=127.0.0.1:7842
 # If ZARAH_DATA_DIR is changed, update ReadWritePaths in zarah.service (or a systemd drop-in).
 ZARAH_DATA_DIR=/var/lib/zarah
 ZARAH_COMMIT_INTERVAL=30
-# Add --web to enable the optional read-only Web console at /zarah/.
+# Add --web to enable the optional read-only Web console at /zarah/,
+# and optionally --timezone <IANA> (or set ZARAH_TIMEZONE below) for display timestamps.
+# ZARAH_TIMEZONE=America/Sao_Paulo
 ZARAH_EXTRA_ARGS=
 ZARAH_SERVER_TOKEN=
 EOF

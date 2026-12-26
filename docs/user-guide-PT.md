@@ -185,10 +185,11 @@ Com `sync.enabled: true` configurado, `zarah append`, `memory_append`, `zarah bo
 
 ### Habilitar o Console Web Opcional
 
-Para habilitar o console Web somente leitura embutido em `/zarah/`, defina `ZARAH_EXTRA_ARGS` em `/etc/zarah/server.env`:
+Para habilitar o console Web somente leitura embutido em `/zarah/`, defina `ZARAH_EXTRA_ARGS` em `/etc/zarah/server.env`. Por padrão, os horários são exibidos no fuso horário local do servidor (`time.Local`); para sobrescrever, use `--timezone <IANA>`, `ZARAH_TIMEZONE` ou `server.timezone` em `config.yaml`:
 
 ```env
 ZARAH_EXTRA_ARGS="--web"
+ZARAH_TIMEZONE=America/Sao_Paulo
 ```
 
 Reinicie o daemon e autentique usando o valor de `ZARAH_SERVER_TOKEN`:

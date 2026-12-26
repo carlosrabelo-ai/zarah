@@ -732,3 +732,119 @@ func TestWebHistoryPageAndInvalidID400(t *testing.T) {
 		t.Fatalf("missing event history got %d, want 404", rec.Code)
 	}
 }
+
+func TestTimezoneFormattingAndVisitedLinkStyles(t *testing.T) {
+	loc, err := time.LoadLocation("America/Manaus")
+	if err != nil {
+		t.Fatalf("LoadLocation America/Manaus: %v", err)
+	}
+	now := time.Date(2026, 12, 24, 15, 30, 45, 0, time.UTC)
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	idx, _, err := index.Open(dataDir)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = idx.Close() })
+
+	const repoID = "tzdemo-000000000001"
+	res, err := store.Append(memory.AppendRequest{
+		RepoID:    repoID,
+		Type:      memory.EventDecision,
+		Content:   "Timezone display test entry",
+		Tags:      []string{"tz"},
+		MachineID: "dev",
+		Now:       now,
+	})
+	if err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if err := idx.UpsertEvent(context.Background(), res.Event, res.LogPath); err != nil {
+		t.Fatalf("UpsertEvent: %v", err)
+	}
+	if _, err := handoff.Capture(store, handoff.CaptureOptions{
+		RepoID:    repoID,
+		FromAgent: "claude-code",
+		Summary:   "Review timezone display",
+		NextStep:  "Verify rendered offset",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Capture handoff: %v", err)
+	}
+
+	h, err := NewHandler(Options{
+		DataDir:  dataDir,
+		Token:    testWebToken,
+		Version:  "test",
+		Store:    store,
+		Index:    idx,
+		Location: loc,
+		Now:      func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+
+	form := url.Values{"token": {testWebToken}}
+	loginReq := httptest.NewRequest(http.MethodPost, "/zarah/login", strings.NewReader(form.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, loginReq)
+	cookie := loginRec.Result().Cookies()[0]
+
+	pages := []struct {
+		path    string
+		wantSub []string
+	}{
+		{
+			path:    "/zarah/",
+			wantSub: []string{"America/Manaus (-04:00)", "2026-12-24 11:30", `datetime="2026-12-24T15:30:45Z"`},
+		},
+		{
+			path:    "/zarah/projects/" + repoID,
+			wantSub: []string{"America/Manaus (-04:00)", "2026-12-24 11:30", `datetime="2026-12-24T15:30:45Z"`, "2026-12-27 11:30"},
+		},
+		{
+			path:    "/zarah/projects/" + repoID + "/log/2026-12-24",
+			wantSub: []string{"America/Manaus (-04:00)", "2026-12-24 11:30:45", `datetime="2026-12-24T15:30:45Z"`},
+		},
+		{
+			path:    "/zarah/projects/" + repoID + "/history/" + res.Event.ID.String(),
+			wantSub: []string{"America/Manaus (-04:00)", "2026-12-24 11:30:45", `datetime="2026-12-24T15:30:45Z"`},
+		},
+		{
+			path:    "/zarah/search?q=Timezone",
+			wantSub: []string{"America/Manaus (-04:00)", "2026-12-24 11:30", `datetime="2026-12-24T15:30:45Z"`},
+		},
+	}
+
+	for _, tc := range pages {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s got %d, want 200", tc.path, rec.Code)
+		}
+		assertSecurityHeaders(t, rec)
+		body := rec.Body.String()
+		if strings.Contains(body, `style="`) {
+			t.Errorf("%s contains inline style attribute violating CSP style-src 'self'", tc.path)
+		}
+		for _, want := range tc.wantSub {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q in body:\n%s", tc.path, want, body)
+			}
+		}
+	}
+
+	// Stylesheet explicitly overrides :visited link color.
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, httptest.NewRequest(http.MethodGet, "/zarah/static/style.css", nil))
+	if cssRec.Code != http.StatusOK {
+		t.Fatalf("style.css got %d, want 200", cssRec.Code)
+	}
+	if !strings.Contains(cssRec.Body.String(), "a:visited") {
+		t.Fatalf("style.css must explicitly style a:visited")
+	}
+}
