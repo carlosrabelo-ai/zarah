@@ -36,7 +36,7 @@ From [000-constitution.md](000-constitution.md):
   - `DrainSpool`: pushes queued batches (≤ 50 events) to `POST /v1/events`, handles partial `applied`/`duplicate`/`rejected` results, rejects unknown event IDs safely, retains queue on `503`/timeout/`401`.
   - `PullState`: calls `GET /v1/projects/{repoID}/state` with `If-None-Match` ETag (`304 Not Modified`), validates returned Markdown and cross-repo identity.
   - `PullEvents`: paginates `GET /v1/projects/{repoID}/events?since=<id>`, detects pagination stalls, validates cross-repo IDs, and never re-enqueues into the spool.
-  - `SyncHandoff` (push/pull): syncs `handoff.md` via `GET`/`PUT /v1/projects/{repoID}/handoff` using RFC 3339 last-writer-wins (LWW).
+  - `SyncHandoff` (push/pull): syncs `handoff.md` via `GET`/`PUT /v1/projects/{repoID}/handoff` using RFC 3339 last-writer-wins (LWW); on equal `created_at`, a `consumed: true` snapshot supersedes an unconsumed one so consumption converges across machines, and consumed tombstones are never pulled into repos without a local handoff.
 - `LoadSyncState`, `SaveSyncState`, `UpdateSyncState`, `WithSyncStateLock` persist per-repo `LastEventID` and `StateETag` in `<data-dir>/sync-state.yaml`.
 
 ### Sync wiring and CLI (`zarah/internal/cli/sync_wiring.go`, `cmd_sync.go`)
@@ -49,7 +49,7 @@ From [000-constitution.md](000-constitution.md):
 ## Acceptance
 
 - `zarah/internal/spool/spool_test.go`: `TestDecodeEventStrictRejectsUnknownFieldsAndOversize`, `TestEnqueueAndListUUIDv7Order`, `TestCorruptFileQuarantined`, `TestAckAndReject`, `TestAckRejectValidateUUIDv7`, `TestListIgnoresConcurrentDelete`, `TestValidateEventEdges`, `TestSpoolEventRetractAndExpiresValidation`.
-- `zarah/internal/syncclient/client_test.go`: `TestNewClientValidatesServerURL`, `TestDrainSpoolPartialAckAndDuplicateAndReject`, `TestDrainSpoolRetainsQueueOn503TimeoutAnd401`, `TestPullStateETag304AndValidatesMarkdown`, `TestPullEventsDoesNotReEnqueueToSpool`, `TestSyncClientHandoffPushPull`, `TestDrainSpoolRejectsUnknownEventID`, `TestCrossRepoValidation`, `TestPullEventsStallError`, `TestSyncStateFlock`, `TestSyncHandoffRFC3339LWW`.
+- `zarah/internal/syncclient/client_test.go`: `TestNewClientValidatesServerURL`, `TestDrainSpoolPartialAckAndDuplicateAndReject`, `TestDrainSpoolRetainsQueueOn503TimeoutAnd401`, `TestPullStateETag304AndValidatesMarkdown`, `TestPullEventsDoesNotReEnqueueToSpool`, `TestSyncClientHandoffPushPull`, `TestDrainSpoolRejectsUnknownEventID`, `TestCrossRepoValidation`, `TestPullEventsStallError`, `TestSyncStateFlock`, `TestSyncHandoffRFC3339LWW`, `TestSyncHandoffConsumedConvergence`.
 - `zarah/internal/cli/sync_wiring_test.go`: `TestSpoolEnqueueAndNoEchoLoopIntegration`, `TestHooksPullGlobalAndSyncHandoff`.
 - `zarah/internal/cli/cmd_sync_test.go`: `TestSpoolStatusCommand`, `TestSyncCommandFlowAndExitCodes`.
 - Checkpoint: run `./target/debug/zarah spool status --json`; `./.make/check-coverage.sh` reports ≥ 80% for `spool`.

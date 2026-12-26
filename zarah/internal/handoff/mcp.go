@@ -35,6 +35,7 @@ type MCPOptions struct {
 	DefaultProject string
 	Store          *memory.Store
 	Now            func() time.Time
+	ClearRemote    func(ctx context.Context, repoID string) error
 }
 
 type handoffToolArgs struct {
@@ -121,7 +122,17 @@ func RegisterMCPTool(srv *mcp.Server, opts MCPOptions) {
 			if err := Clear(opts.Store, repoID); err != nil {
 				return nil, false, err
 			}
-			return map[string]any{"cleared": true}, false, nil
+			if opts.ClearRemote == nil {
+				return map[string]any{"cleared": true}, false, nil
+			}
+			if err := opts.ClearRemote(ctx, repoID); err != nil {
+				return map[string]any{
+					"cleared":       true,
+					"remote_synced": false,
+					"remote_error":  err.Error(),
+				}, false, nil
+			}
+			return map[string]any{"cleared": true, "remote_synced": true}, false, nil
 		default:
 			return fmt.Sprintf("invalid action %q: expected write, read, or clear", args.Action), true, nil
 		}

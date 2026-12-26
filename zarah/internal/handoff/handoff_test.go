@@ -190,10 +190,15 @@ func TestMCPMemoryHandoffTool(t *testing.T) {
 		DataDir: dataDir,
 		Store:   store,
 	})
+	var clearRemoteRepo string
 	RegisterMCPTool(srv, MCPOptions{
 		DataDir: dataDir,
 		Store:   store,
 		Now:     func() time.Time { return now },
+		ClearRemote: func(_ context.Context, repoID string) error {
+			clearRemoteRepo = repoID
+			return nil
+		},
 	})
 
 	input := strings.Join([]string{
@@ -228,6 +233,9 @@ func TestMCPMemoryHandoffTool(t *testing.T) {
 	}
 	if !strings.Contains(lines[4], `\"cleared\":true`) {
 		t.Fatalf("expected cleared=true: %s", lines[4])
+	}
+	if !strings.Contains(lines[4], `\"remote_synced\":true`) || clearRemoteRepo != "demo-000000000001" {
+		t.Fatalf("expected remote clear callback invoked: line=%s repo=%q", lines[4], clearRemoteRepo)
 	}
 	if !strings.Contains(lines[5], `\"exists\":false`) {
 		t.Fatalf("expected exists=false after clear: %s", lines[5])
@@ -290,6 +298,69 @@ func TestHookSessionEndToSessionStartHandoff(t *testing.T) {
 	}
 	if strings.Contains(start2.AdditionalContext, "<!-- zarah:handoff ") {
 		t.Fatalf("second SessionStart must not re-inject consumed handoff:\n%s", start2.AdditionalContext)
+	}
+}
+
+func TestSessionStartPushesConsumedHandoff(t *testing.T) {
+	repoDir := t.TempDir()
+	dataDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoDir, ".zarah-id"), []byte("demo-000000000001\n"), 0o644); err != nil {
+		t.Fatalf("write .zarah-id: %v", err)
+	}
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	now := time.Date(2026, 12, 24, 14, 0, 0, 0, time.UTC)
+	if _, err := Capture(store, CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    "demo-000000000001",
+		FromAgent: "claude-code",
+		Summary:   "Handoff to sync",
+		NextStep:  "Continue task",
+		Now:       now,
+	}); err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+
+	var pushCount int
+	var pushedConsumed bool
+	opts := hooks.Options{
+		DataDir: dataDir,
+		Store:   store,
+		Handoff: NewHookCallbacks(dataDir, store, func() time.Time { return now }),
+		Sync: hooks.SyncHooks{
+			PushHandoff: func(_ context.Context, repoID string) error {
+				doc, ok, err := Load(store, repoID)
+				if err != nil {
+					return err
+				}
+				pushCount++
+				pushedConsumed = ok && doc.Consumed
+				return nil
+			},
+		},
+		Stderr: io.Discard,
+		Now:    func() time.Time { return now },
+	}
+
+	start1, err := hooks.SessionStart(context.Background(), opts, repoDir, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("first SessionStart: %v", err)
+	}
+	if !strings.Contains(start1.AdditionalContext, "<!-- zarah:handoff ") {
+		t.Fatalf("first SessionStart missing handoff block:\n%s", start1.AdditionalContext)
+	}
+	if pushCount != 1 || !pushedConsumed {
+		t.Fatalf("expected consumed handoff pushed once, count=%d consumed=%v", pushCount, pushedConsumed)
+	}
+
+	start2, err := hooks.SessionStart(context.Background(), opts, repoDir, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("second SessionStart: %v", err)
+	}
+	if strings.Contains(start2.AdditionalContext, "<!-- zarah:handoff ") {
+		t.Fatalf("second SessionStart must not re-inject consumed handoff:\n%s", start2.AdditionalContext)
+	}
+	if pushCount != 1 {
+		t.Fatalf("expected no push on second SessionStart, count=%d", pushCount)
 	}
 }
 

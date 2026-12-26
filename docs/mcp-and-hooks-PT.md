@@ -272,8 +272,8 @@ zarah handoff write --agent claude-code --summary "Refactoring auth cookies" --n
 ```
 
 2. Ou confie nos hooks `session-end`, que atualizam `handoff.md` automaticamente sempre que existirem itens ativos `WIP`/`NEXT` ou caminhos Git modificados (registrando apenas caminhos, nunca diffs ou conteúdos de arquivos).
-3. Quando o próximo agente executar `session-start`, o zarah injeta o bloco `<!-- zarah:handoff ... -->` uma única vez e o marca atomicamente como `consumed: true`, evitando loops de handoffs antigos.
-4. Inspecione ou descarte manualmente a qualquer momento:
+3. Quando o próximo agente executar `session-start`, o zarah injeta o bloco `<!-- zarah:handoff ... -->` uma única vez e o marca atomicamente como `consumed: true`; com o sync habilitado, esse estado consumido é enviado ao servidor, evitando loops de handoffs antigos.
+4. Inspecione ou descarte manualmente a qualquer momento (`clear` também sobrescreve o slot remoto com um tombstone consumido quando o sync está habilitado):
 
 ```bash
 zarah handoff show --json

@@ -3,13 +3,73 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 )
+
+func TestHandoffClearPushesRemoteTombstone(t *testing.T) {
+	dataDir := t.TempDir()
+	repoID := "demo-000000000001"
+	var putPath string
+	var putDoc *handoff.HandoffDoc
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var doc handoff.HandoffDoc
+		if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		putPath = r.URL.Path
+		putDoc = &doc
+		_ = json.NewEncoder(w).Encode(map[string]any{"updated": true, "created_at": doc.CreatedAt})
+	}))
+	defer srv.Close()
+
+	t.Setenv("ZARAH_SYNC_ENABLED", "true")
+	t.Setenv("ZARAH_SERVER_URL", srv.URL)
+	t.Setenv("ZARAH_SYNC_TOKEN", "test-token")
+
+	var out, errBuf bytes.Buffer
+	if rc := Run([]string{"--data-dir", dataDir, "handoff", "write", "--repo-id", repoID, "--agent", "claude-code", "--summary", "Temporary handoff"}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("handoff write rc=%d stderr=%s", rc, errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "handoff", "clear", "--repo-id", repoID}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("handoff clear rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if putDoc == nil {
+		t.Fatalf("expected remote tombstone PUT, stderr=%s", errBuf.String())
+	}
+	if putPath != "/v1/projects/"+repoID+"/handoff" {
+		t.Fatalf("unexpected PUT path %q", putPath)
+	}
+	if putDoc.RepoID != repoID || !putDoc.Consumed || putDoc.ExpiresAt != putDoc.CreatedAt {
+		t.Fatalf("unexpected tombstone doc: %+v", putDoc)
+	}
+	if _, err := time.Parse(time.RFC3339, putDoc.CreatedAt); err != nil {
+		t.Fatalf("tombstone created_at invalid: %q err=%v", putDoc.CreatedAt, err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if rc := Run([]string{"--data-dir", dataDir, "handoff", "show", "--repo-id", repoID, "--json"}, nil, &out, &errBuf, "test"); rc != exitOK {
+		t.Fatalf("handoff show after clear rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"exists": false`) {
+		t.Fatalf("expected local handoff absent after clear:\n%s", out.String())
+	}
+}
 
 func TestHandoffCommandsAndConsumeOnce(t *testing.T) {
 	dataDir := t.TempDir()

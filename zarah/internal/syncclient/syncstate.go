@@ -218,16 +218,21 @@ func (c *Client) SyncHandoff(ctx context.Context, repoID string, store *memory.S
 		localTime = lt.UTC()
 	}
 
-	if hasRemote && !remote.Consumed && !isExpired(remote, now) {
-		if !hasLocal || remoteTime.After(localTime) {
-			if err := store.WithLock(repoID, func() error { return handoff.WriteAtomic(store, remote) }); err != nil {
-				return "", err
-			}
-			return "pulled", nil
+	remoteSupersedesLocal := hasLocal &&
+		(remoteTime.After(localTime) && !remote.Consumed && !isExpired(remote, now) ||
+			remote.Consumed && !local.Consumed && !remoteTime.Before(localTime))
+	if hasRemote && (!hasLocal && !remote.Consumed && !isExpired(remote, now) || remoteSupersedesLocal) {
+		if err := store.WithLock(repoID, func() error { return handoff.WriteAtomic(store, remote) }); err != nil {
+			return "", err
 		}
+		return "pulled", nil
 	}
 
-	if !pullOnly && hasLocal && (!hasRemote || localTime.After(remoteTime)) {
+	// At equal created_at, a consumed snapshot supersedes an unconsumed one so
+	// consumption propagates instead of letting the remote handoff resurrect.
+	localSupersedesRemote := !hasRemote || localTime.After(remoteTime) ||
+		localTime.Equal(remoteTime) && local.Consumed && !remote.Consumed
+	if !pullOnly && hasLocal && localSupersedesRemote {
 		if err := c.PushHandoff(ctx, local); err != nil {
 			return "", err
 		}

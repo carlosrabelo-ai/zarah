@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +18,7 @@ func printHandoffUsage(w io.Writer) {
 	fmt.Fprintln(w, "  zarah handoff clear [--project <dir>] [--repo-id <id>]")
 }
 
-func runHandoff(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
+func runHandoff(global GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
 	if len(args) == 0 {
 		printHandoffUsage(stderr)
 		return exitUsage
@@ -31,7 +32,7 @@ func runHandoff(global GlobalOptions, args []string, stdout, stderr io.Writer) i
 	case "show":
 		return runHandoffShow(global, args[1:], stdout, stderr)
 	case "clear":
-		return runHandoffClear(global, args[1:], stdout, stderr)
+		return runHandoffClear(global, args[1:], stdout, stderr, version)
 	default:
 		fmt.Fprintf(stderr, "zarah handoff: unknown subcommand %q (expected write, show, or clear)\n", args[0])
 		return exitUsage
@@ -186,7 +187,7 @@ func runHandoffShow(global GlobalOptions, args []string, stdout, stderr io.Write
 	return exitOK
 }
 
-func runHandoffClear(global GlobalOptions, args []string, stdout, stderr io.Writer) int {
+func runHandoffClear(global GlobalOptions, args []string, stdout, stderr io.Writer, version string) int {
 	var projectDir, repoIDFlag string
 
 	fs := flag.NewFlagSet("handoff clear", flag.ContinueOnError)
@@ -221,6 +222,11 @@ func runHandoffClear(global GlobalOptions, args []string, stdout, stderr io.Writ
 	if err := handoff.Clear(newStoreFromConfig(cfg), repoID); err != nil {
 		fmt.Fprintf(stderr, "zarah handoff clear: %v\n", err)
 		return exitRuntime
+	}
+	if cfg.Sync.Enabled {
+		if sErr := pushHandoffTombstone(context.Background(), cfg, repoID, version); sErr != nil {
+			fmt.Fprintf(stderr, "zarah handoff clear: remote clear skipped: %v\n", sErr)
+		}
 	}
 	fmt.Fprintf(stdout, "handoff cleared for %s\n", repoID)
 	return exitOK

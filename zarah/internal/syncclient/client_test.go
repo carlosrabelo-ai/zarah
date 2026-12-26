@@ -460,3 +460,104 @@ func TestSyncHandoffRFC3339LWW(t *testing.T) {
 		t.Fatal("expected error for malformed remote created_at")
 	}
 }
+
+func TestSyncHandoffConsumedConvergence(t *testing.T) {
+	dataDir := t.TempDir()
+	store := memory.NewStore(dataDir, memory.DefaultCompactionConfig(), 0.85)
+	repoID := "demo-000000000001"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	if _, err := handoff.Capture(store, handoff.CaptureOptions{
+		DataDir:   dataDir,
+		RepoID:    repoID,
+		FromAgent: "claude-code",
+		Summary:   "Task to consume",
+		NextStep:  "Verify convergence",
+		Now:       now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remote, ok, err := handoff.Load(store, repoID)
+	if err != nil || !ok {
+		t.Fatalf("Load local handoff: ok=%v err=%v", ok, err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			_ = json.NewEncoder(w).Encode(remote)
+		case http.MethodPut:
+			var doc handoff.HandoffDoc
+			if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			remote = doc
+			_ = json.NewEncoder(w).Encode(map[string]any{"updated": true, "created_at": doc.CreatedAt})
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(Options{ServerURL: srv.URL, Token: "tok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	consumed, ok, err := handoff.Consume(store, repoID, now.Add(time.Minute))
+	if err != nil || !ok || !consumed.Consumed {
+		t.Fatalf("Consume local: ok=%v consumed=%+v err=%v", ok, consumed, err)
+	}
+
+	// A consumed local snapshot must push over an equal-timestamp unconsumed remote.
+	action, err := c.SyncHandoff(context.Background(), repoID, store, now.Add(2*time.Minute), true, false)
+	if err != nil || action != "pushed" || !remote.Consumed {
+		t.Fatalf("expected consumed handoff pushed, got action=%q remote.Consumed=%v err=%v", action, remote.Consumed, err)
+	}
+	action, err = c.SyncHandoff(context.Background(), repoID, store, now.Add(3*time.Minute), false, true)
+	if err != nil || action != "unchanged" {
+		t.Fatalf("expected stable consumed pull, got action=%q err=%v", action, err)
+	}
+
+	// Another machine holding the same unconsumed snapshot adopts remote consumption.
+	otherDataDir := t.TempDir()
+	otherStore := memory.NewStore(otherDataDir, memory.DefaultCompactionConfig(), 0.85)
+	if _, err := handoff.Capture(otherStore, handoff.CaptureOptions{
+		DataDir:   otherDataDir,
+		RepoID:    repoID,
+		FromAgent: "claude-code",
+		Summary:   "Task to consume",
+		NextStep:  "Verify convergence",
+		Now:       now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	action, err = c.SyncHandoff(context.Background(), repoID, otherStore, now.Add(4*time.Minute), false, true)
+	if err != nil || action != "pulled" {
+		t.Fatalf("expected consumed remote pulled onto other machine, got action=%q err=%v", action, err)
+	}
+	otherDoc, ok, err := handoff.Load(otherStore, repoID)
+	if err != nil || !ok || !otherDoc.Consumed {
+		t.Fatalf("other machine did not adopt consumed state: ok=%v doc=%+v err=%v", ok, otherDoc, err)
+	}
+
+	// A consumed, expired tombstone must never create a local handoff from scratch.
+	tombstoneTime := now.Add(time.Hour)
+	remote = handoff.HandoffDoc{
+		SchemaVersion: handoff.SchemaVersion,
+		RepoID:        repoID,
+		FromAgent:     "zarah",
+		CreatedAt:     tombstoneTime.Format(time.RFC3339),
+		ExpiresAt:     tombstoneTime.Format(time.RFC3339),
+		Consumed:      true,
+	}
+	emptyStore := memory.NewStore(t.TempDir(), memory.DefaultCompactionConfig(), 0.85)
+	action, err = c.SyncHandoff(context.Background(), repoID, emptyStore, tombstoneTime.Add(time.Hour), false, true)
+	if err != nil || action != "unchanged" {
+		t.Fatalf("expected tombstone ignored, got action=%q err=%v", action, err)
+	}
+	if _, ok, err := handoff.Load(emptyStore, repoID); err != nil || ok {
+		t.Fatalf("tombstone must not create local handoff: ok=%v err=%v", ok, err)
+	}
+}

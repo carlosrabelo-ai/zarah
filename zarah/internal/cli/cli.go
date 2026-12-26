@@ -143,7 +143,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 	case "bootstrap":
 		return runBootstrap(opts, rest[1:], stdout, stderr)
 	case "handoff":
-		return runHandoff(opts, rest[1:], stdout, stderr)
+		return runHandoff(opts, rest[1:], stdout, stderr, version)
 	case "spool":
 		return runSpool(opts, rest[1:], stdout, stderr)
 	case "sync":

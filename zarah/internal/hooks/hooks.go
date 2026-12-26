@@ -150,6 +150,13 @@ func SessionStart(ctx context.Context, opts Options, projectOverride string, std
 			fmt.Fprintf(opts.Stderr, "zarah hook: handoff consume skipped: %v\n", hErr)
 		} else if trimmed := strings.TrimSpace(handoffBlock); trimmed != "" {
 			parts = append(parts, trimmed)
+			if opts.Sync.PushHandoff != nil {
+				pushCtx, cancel := context.WithTimeout(ctx, opts.Sync.Timeout)
+				if pushErr := opts.Sync.PushHandoff(pushCtx, id.RepoID); pushErr != nil {
+					fmt.Fprintf(opts.Stderr, "zarah hook: handoff consume push skipped: %v\n", pushErr)
+				}
+				cancel()
+			}
 		}
 	}
 

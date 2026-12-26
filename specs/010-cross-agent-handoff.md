@@ -31,6 +31,7 @@ From [000-constitution.md](000-constitution.md):
 ### Hook and MCP integration (`hooks.go`, `mcp.go`)
 
 - `NewHookCallbacks(dataDir string, store *memory.Store, now func() time.Time) hooks.HandoffHooks`: consumes active handoff on `session-start` and captures lightweight snapshot on `session-end`.
+- `session-start` pushes the consumed handoff to the sync server when sync is enabled; `handoff clear` and `memory_handoff clear` also overwrite the remote slot with a consumed, expired tombstone so cleared handoffs are not pulled back.
 - `RegisterMCPTool(srv *mcp.Server, opts MCPOptions)`: registers `memory_handoff` (`action`: `write|read|clear`) enforcing `DisallowUnknownFields()`.
 
 ### CLI (`zarah/internal/cli/cmd_handoff.go`)
@@ -41,8 +42,8 @@ From [000-constitution.md](000-constitution.md):
 
 ## Acceptance
 
-- `zarah/internal/handoff/handoff_test.go`: `TestHandoffRoundTripAnd400TokenCeiling`, `TestConsumeOnceAndTTLExpiry`, `TestCaptureReadsOnlyPathsNeverDiffs`, `TestMCPMemoryHandoffTool`, `TestHookSessionEndToSessionStartHandoff`, `TestLoadConsumeClearMissingRepoCreatesNoDirectory`, `TestFromAgentUTF8SafeTruncation`, `TestFormatContextBlockSanitizesHeader`, `TestCaptureFiltersSecrets`.
-- `zarah/internal/cli/cmd_handoff_test.go`: `TestHandoffCommandsAndConsumeOnce`.
+- `zarah/internal/handoff/handoff_test.go`: `TestHandoffRoundTripAnd400TokenCeiling`, `TestConsumeOnceAndTTLExpiry`, `TestCaptureReadsOnlyPathsNeverDiffs`, `TestMCPMemoryHandoffTool`, `TestHookSessionEndToSessionStartHandoff`, `TestSessionStartPushesConsumedHandoff`, `TestLoadConsumeClearMissingRepoCreatesNoDirectory`, `TestFromAgentUTF8SafeTruncation`, `TestFormatContextBlockSanitizesHeader`, `TestCaptureFiltersSecrets`.
+- `zarah/internal/cli/cmd_handoff_test.go`: `TestHandoffCommandsAndConsumeOnce`, `TestHandoffClearPushesRemoteTombstone`.
 - Checkpoint: run `zarah handoff write --summary "test" --next "verify"`, inspect with `zarah handoff show`, and remove with `zarah handoff clear`.
 
 ## Out of scope

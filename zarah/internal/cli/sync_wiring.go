@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/carlosrabelo/zarah/zarah/internal/config"
+	"github.com/carlosrabelo/zarah/zarah/internal/handoff"
 	"github.com/carlosrabelo/zarah/zarah/internal/hooks"
 	"github.com/carlosrabelo/zarah/zarah/internal/memory"
 	"github.com/carlosrabelo/zarah/zarah/internal/projectid"
@@ -18,6 +19,33 @@ func enqueueSpoolEvent(dataDir string, ev memory.Event, remoteURL string) error 
 	q := spool.NewQueue(dataDir)
 	_, err := q.Enqueue(spool.FromMemoryEvent(ev, remoteURL))
 	return err
+}
+
+// pushHandoffTombstone overwrites the remote handoff slot with an expired,
+// consumed snapshot so clients no longer pull the cleared handoff back.
+func pushHandoffTombstone(ctx context.Context, cfg config.Config, repoID, version string) error {
+	timeout := time.Duration(cfg.Sync.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = syncclient.DefaultHookTimeout
+	}
+	client, err := syncclient.NewClient(syncclient.Options{
+		ServerURL: cfg.Sync.ServerURL,
+		Token:     cfg.Sync.Token,
+		Version:   version,
+		Timeout:   timeout,
+	})
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return client.PushHandoff(ctx, handoff.HandoffDoc{
+		SchemaVersion: handoff.SchemaVersion,
+		RepoID:        repoID,
+		FromAgent:     "zarah",
+		CreatedAt:     now.Format(time.RFC3339),
+		ExpiresAt:     now.Format(time.RFC3339),
+		Consumed:      true,
+	})
 }
 
 func makeSpoolOnAppend(cfg config.Config) func(ev memory.Event, remoteURL string) error {

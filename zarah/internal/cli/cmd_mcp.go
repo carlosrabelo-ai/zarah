@@ -82,10 +82,17 @@ func runMCP(global GlobalOptions, args []string, stdin io.Reader, stdout, stderr
 		OnAppend:       makeSpoolOnAppend(cfg),
 		Stderr:         stderr,
 	})
+	var clearRemote func(context.Context, string) error
+	if cfg.Sync.Enabled {
+		clearRemote = func(callCtx context.Context, repoID string) error {
+			return pushHandoffTombstone(callCtx, cfg, repoID, version)
+		}
+	}
 	handoff.RegisterMCPTool(srv, handoff.MCPOptions{
 		DataDir:        cfg.DataDir,
 		DefaultProject: projectDir,
 		Store:          store,
+		ClearRemote:    clearRemote,
 	})
 	if err := srv.Serve(ctx, stdin, stdout); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(stderr, "zarah mcp: %v\n", err)
